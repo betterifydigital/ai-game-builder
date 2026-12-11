@@ -1,0 +1,136 @@
+// Starts, stops and detects the hidden background scripts of a game
+// (loop.ps1 in the game folder, refill.ps1 planner, panel.py phone page).
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+pub type Lines = Arc<Mutex<Vec<String>>>;
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+
+const LIST_SCRIPT: &str = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'loop\\.ps1|refill\\.ps1|panel\\.py' } | ForEach-Object { $_.CommandLine }";
+
+// Background thread: every 5 s keep the lowercase command lines of our scripts.
+pub fn spawn_poller(shared: Lines) {
+    std::thread::spawn(move || loop {
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", LIST_SCRIPT])
+            .stdin(Stdio::null())
+            .stderr(Stdio::null())
+            .stdout(Stdio::piped());
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        if let Ok(out) = cmd.output() {
+            let text = String::from_utf8_lossy(&out.stdout).to_string();
+            let lines: Vec<String> = text
+                .lines()
+                .map(|l| l.trim().to_lowercase())
+                .filter(|l| !l.is_empty())
+                .collect();
+            if let Ok(mut guard) = shared.lock() {
+                *guard = lines;
+            }
+        }
+        std::thread::sleep(Duration::from_secs(5));
+    });
+}
+
+pub fn is_running(lines: &[String], script: &str, path: &str) -> bool {
+    let want = path.to_lowercase().replace('/', "\\");
+    let want = want.trim_end_matches('\\').to_string();
+    lines
+        .iter()
+        .any(|l| l.contains(script) && l.replace('/', "\\").contains(&want))
+}
+
+fn background(cmd: &mut Command) -> Result<(), String> {
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+pub fn stop_file_exists(path: &str) -> bool {
+    Path::new(path).join("STOP").exists()
+}
+
+// Graceful stop: the loop finishes the current task, then exits.
+pub fn request_stop(path: &str) -> Result<(), String> {
+    std::fs::write(Path::new(path).join("STOP"), "").map_err(|e| e.to_string())
+}
+
+pub fn start_loop(path: &str) -> Result<(), String> {
+    let dir = Path::new(path);
+    let script = dir.join("loop.ps1");
+    if !script.exists() {
+        return Err("loop.ps1 is missing in this game folder (see the Setup tab)".to_string());
+    }
+    let _ = std::fs::remove_file(dir.join("STOP"));
+    let mut cmd = Command::new("powershell.exe");
+    cmd.args(["-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&script)
+        .current_dir(dir);
+    background(&mut cmd)
+}
+
+pub fn start_planner(path: &str) -> Result<(), String> {
+    let home = crate::config::home_dir();
+    let script = home.join("refill.ps1");
+    if !script.exists() {
+        return Err("refill.ps1 not found next to the exe".to_string());
+    }
+    let mut cmd = Command::new("powershell.exe");
+    cmd.args(["-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&script)
+        .arg(path)
+        .current_dir(&home);
+    background(&mut cmd)
+}
+
+pub fn start_panel(path: &str) -> Result<(), String> {
+    let home = crate::config::home_dir();
+    if !home.join("panel.py").exists() {
+        return Err("panel.py not found next to the exe".to_string());
+    }
+    let mut cmd = Command::new("python");
+    cmd.arg("panel.py").arg(path).current_dir(&home);
+    background(&mut cmd)
+}
+
+pub fn open_folder(path: &str) {
+    let _ = Command::new("explorer.exe").arg(path).spawn();
+}
+
+pub fn open_phone_page() {
+    let home = crate::config::home_dir();
+    if let Ok(key) = std::fs::read_to_string(home.join("panel.key")) {
+        let url = format!("http://localhost:8765/?k={}", key.trim());
+        let _ = Command::new("cmd").args(["/C", "start", "", &url]).spawn();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_running;
+
+    #[test]
+    fn matches_script_and_path() {
+        let lines = vec![
+            r#"powershell.exe -executionpolicy bypass -file c:\games\vianera\loop.ps1"#.to_string(),
+            r#"powershell.exe -executionpolicy bypass -file c:\games\localai\refill.ps1 c:\games\vianera"#.to_string(),
+        ];
+        assert!(is_running(&lines, "loop.ps1", r"C:\Games\ViaNera"));
+        assert!(is_running(&lines, "refill.ps1", "C:/Games/ViaNera/"));
+        assert!(!is_running(&lines, "loop.ps1", r"C:\Games\CityBuilder"));
+        assert!(!is_running(&lines, "panel.py", r"C:\Games\ViaNera"));
+    }
+}
