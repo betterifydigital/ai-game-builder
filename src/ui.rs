@@ -90,14 +90,23 @@ impl App {
     }
 
     fn start_game(&mut self, game: &Game) {
+        let lines = self.snapshot();
         let mut notes = Vec::new();
-        match procs::start_loop(&game.path) {
-            Ok(()) => notes.push("AI loop started".to_string()),
-            Err(e) => notes.push(format!("Loop: {e}")),
+        if procs::is_running(&lines, "loop.ps1", &game.path) {
+            notes.push("AI loop already running".to_string());
+        } else {
+            match procs::start_loop(&game.path) {
+                Ok(()) => notes.push("AI loop started".to_string()),
+                Err(e) => notes.push(format!("Loop: {e}")),
+            }
         }
-        match procs::start_planner(&game.path) {
-            Ok(()) => notes.push("planner started".to_string()),
-            Err(e) => notes.push(format!("Planner: {e}")),
+        if procs::is_running(&lines, "refill.ps1", &game.path) {
+            notes.push("planner already running".to_string());
+        } else {
+            match procs::start_planner(&game.path) {
+                Ok(()) => notes.push("planner started".to_string()),
+                Err(e) => notes.push(format!("Planner: {e}")),
+            }
         }
         self.msg = format!("{} (status updates in a few seconds)", notes.join(", "));
     }
@@ -151,6 +160,16 @@ impl App {
             }
             ui.separator();
             ui.label(RichText::new(format!("Version {}", update::VERSION)).weak());
+            if ui.small_button("Check for updates").clicked() {
+                let latest_now = self.latest.clone();
+                std::thread::spawn(move || {
+                    if let Some(v) = update::latest_version() {
+                        if let Ok(mut g) = latest_now.lock() {
+                            *g = Some(v);
+                        }
+                    }
+                });
+            }
             let newest = self.latest.lock().ok().and_then(|g| *g);
             match newest {
                 Some(v) if v > update::VERSION => {
