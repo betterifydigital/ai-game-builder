@@ -159,6 +159,34 @@ pub fn restart_loop(path: &str) {
     });
 }
 
+// Restarts Ollama (the model server) when it is broken, then restarts the loop of this game.
+// Stops only processes named ollama*, starts `ollama serve` hidden again.
+pub fn restart_ollama(path: &str) {
+    let path = path.to_string();
+    std::thread::spawn(move || {
+        let mut kill = Command::new("powershell.exe");
+        kill.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Get-Process | Where-Object { $_.Name -match '^ollama' } | Stop-Process -Force -ErrorAction SilentlyContinue",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+        #[cfg(windows)]
+        kill.creation_flags(CREATE_NO_WINDOW);
+        let _ = kill.status();
+        std::thread::sleep(Duration::from_secs(3));
+        crate::pathenv::refresh();
+        let mut serve = Command::new("ollama");
+        serve.arg("serve");
+        let _ = background(&mut serve);
+        std::thread::sleep(Duration::from_secs(10));
+        restart_loop(&path);
+    });
+}
+
 pub fn start_planner(path: &str) -> Result<(), String> {
     start_script("refill.ps1", path)
 }

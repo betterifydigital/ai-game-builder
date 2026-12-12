@@ -127,6 +127,10 @@ impl App {
                     && !idle
                     && logs::quiet_minutes(Path::new(&game.path)).map_or(false, |m| m >= logs::STUCK_MINUTES);
                 if stuck_now {
+                    if theme::secondary_button(ui, "Restart Ollama").clicked() {
+                        procs::restart_ollama(&game.path);
+                        self.msg = "Restarting Ollama (the model server) and then the loop. This takes about 30 seconds.".to_string();
+                    }
                     if theme::secondary_button(ui, "Restart loop").clicked() {
                         procs::restart_loop(&game.path);
                         self.msg = "Restarting the loop. A backup of unsaved changes goes to the LocalAI restart-backups folder. Nothing is deleted.".to_string();

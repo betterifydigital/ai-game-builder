@@ -312,6 +312,10 @@ fn handle(
             procs::restart_loop(&game.path);
             json!({"msg": "Restarting the loop. Unsaved changes are backed up first, nothing is deleted."})
         }
+        ("POST", "/api/restart_ollama") => {
+            procs::restart_ollama(&game.path);
+            json!({"msg": "Restarting Ollama and then the loop, about 30 seconds."})
+        }
         ("POST", "/api/add") => {
             let text = r.body.trim();
             if text.is_empty() {
