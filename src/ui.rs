@@ -41,6 +41,7 @@ pub struct App {
     confirm_remove: bool,
     perf: Arc<Mutex<Option<stats::Stats>>>,
     perf_for: String,
+    styled: bool,
     phone: companion::Info,
     phone_ip: Option<String>,
     browse_open: bool,
@@ -108,6 +109,7 @@ impl App {
             confirm_remove: false,
             perf: Arc::new(Mutex::new(None)),
             perf_for: String::new(),
+            styled: false,
             phone,
             phone_ip,
             browse_open: false,
@@ -322,9 +324,9 @@ impl App {
                     }
                 }
                 Some(v) => {
-                    ui.label(RichText::new(format!("Up to date (newest on GitHub: version {v})")).color(GREEN));
+                    ui.label(RichText::new("Up to date".to_string()).color(GREEN));
                     if let Some(a) = ago {
-                        ui.label(RichText::new(format!("Checked {a}. New releases can take 5 min to show.")).weak());
+                        ui.label(RichText::new(format!("Checked {a}. New versions can take 5 min to appear.")).weak());
                     }
                 }
                 None => {
@@ -340,73 +342,78 @@ impl App {
         let lines = self.snapshot();
         let loop_on = procs::is_running(&lines, "loop.ps1", &game.path);
         let planner_on = procs::is_running(&lines, "refill.ps1", &game.path);
-        let panel_on = procs::is_running(&lines, "panel.py", &game.path);
         let stopping = procs::stop_file_exists(&game.path);
         let idle = self.log.lines().last().map(|l| l.contains("no open tasks")).unwrap_or(false);
 
-        ui.heading(&game.name);
-        ui.label(RichText::new(&game.path).weak());
-        ui.add_space(4.0);
         ui.horizontal(|ui| {
-            let (text, color) = if loop_on && stopping {
-                ("AI loop: stopping after the current task", ORANGE)
-            } else if loop_on && idle {
-                ("AI loop: running, waiting for tasks", GREEN)
-            } else if loop_on {
-                ("AI loop: running, working on a task", GREEN)
-            } else {
-                ("AI loop: stopped", Color32::GRAY)
-            };
-            ui.label(RichText::new(text).color(color).strong());
-            ui.separator();
-            let (ptext, pcolor) = if planner_on {
-                ("Planner: on", GREEN)
-            } else {
-                ("Planner: off", Color32::GRAY)
-            };
-            ui.label(RichText::new(ptext).color(pcolor));
-            ui.separator();
-            let (htext, hcolor) = if self.phone.error.is_none() {
-                ("Phone page: on", GREEN)
-            } else {
-                ("Phone page: off", Color32::GRAY)
-            };
-            ui.label(RichText::new(htext).color(hcolor));
+            ui.label(RichText::new(&game.name).size(22.0).strong());
+            ui.label(RichText::new(&game.path).weak());
         });
-        ui.label(format!(
-            "Open {}   Done {}   Blocked {}",
-            self.tasks.open.len(),
-            self.tasks.done,
-            self.tasks.blocked.len()
-        ));
+        ui.add_space(2.0);
+        ui.horizontal(|ui| {
+            let (text, ok, warn) = if loop_on && stopping {
+                ("AI loop: stopping after this task", false, true)
+            } else if loop_on && idle {
+                ("AI loop: waiting for tasks", true, false)
+            } else if loop_on {
+                ("AI loop: working on a task", true, false)
+            } else {
+                ("AI loop: stopped", false, false)
+            };
+            status_chip(ui, text, ok, warn);
+            status_chip(ui, if planner_on { "Planner: on" } else { "Planner: off" }, planner_on, false);
+            status_chip(ui, if self.phone.error.is_none() { "Phone page: on" } else { "Phone page: off" }, self.phone.error.is_none(), false);
+        });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
-            if ui.button("Start").clicked() {
-                self.start_game(game);
-            }
-            if ui.button("Stop (after current task)").clicked() {
-                self.msg = match procs::request_stop(&game.path) {
-                    Ok(()) => "Stop requested, the loop ends after the current task".to_string(),
-                    Err(e) => format!("Could not stop: {e}"),
-                };
-            }
-            if ui.button("Open folder").clicked() {
-                procs::open_folder(&game.path);
-            }
-            if ui.button("Phone page").clicked() {
-                self.tab = Tab::Phone;
-            }
+            stat_card(ui, "Open", self.tasks.open.len().to_string(), Color32::LIGHT_GRAY);
+            stat_card(ui, "Done", self.tasks.done.to_string(), GREEN);
+            let bc = if self.tasks.blocked.is_empty() { Color32::LIGHT_GRAY } else { Color32::from_rgb(220, 80, 80) };
+            stat_card(ui, "Blocked", self.tasks.blocked.len().to_string(), bc);
+            ui.add_space(8.0);
+            ui.vertical(|ui| {
+                ui.horizontal(|ui| {
+                    if ui.add(egui::Button::new(RichText::new("Start").strong()).fill(Color32::from_rgb(30, 90, 58))).clicked() {
+                        self.start_game(game);
+                    }
+                    if ui.add(egui::Button::new("Stop after task").fill(Color32::from_rgb(90, 42, 42))).clicked() {
+                        self.msg = match procs::request_stop(&game.path) {
+                            Ok(()) => "Stop requested, the loop ends after the current task".to_string(),
+                            Err(e) => format!("Could not stop: {e}"),
+                        };
+                    }
+                });
+                ui.horizontal(|ui| {
+                    if ui.small_button("Open folder").clicked() {
+                        procs::open_folder(&game.path);
+                    }
+                    if ui.small_button("Phone page").clicked() {
+                        self.tab = Tab::Phone;
+                    }
+                });
+            });
         });
         if !self.msg.is_empty() {
-            ui.label(RichText::new(&self.msg).color(ORANGE));
+            ui.add_space(4.0);
+            egui::Frame::group(ui.style()).fill(Color32::from_rgb(52, 40, 20)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&self.msg).color(ORANGE));
+                    if ui.small_button("Dismiss").clicked() {
+                        self.msg.clear();
+                    }
+                });
+            });
         }
-        ui.separator();
+        ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.tab, Tab::Tasks, "Tasks");
+            ui.selectable_value(&mut self.tab, Tab::Stats, "Performance");
             ui.selectable_value(&mut self.tab, Tab::Log, "Log");
+            ui.add_space(8.0);
             ui.selectable_value(&mut self.tab, Tab::LocalAi, "Task AI");
             ui.selectable_value(&mut self.tab, Tab::Planner, "Planner AI");
-            ui.selectable_value(&mut self.tab, Tab::Stats, "Performance");
+            ui.add_space(8.0);
             ui.selectable_value(&mut self.tab, Tab::Phone, "Phone");
             ui.selectable_value(&mut self.tab, Tab::Setup, "Setup");
         });
@@ -430,7 +437,7 @@ impl App {
             }
         });
         ui.add_space(6.0);
-        egui::ScrollArea::vertical().show(ui, |ui| {
+        {
             if !self.tasks.blocked.is_empty() {
                 ui.label(RichText::new("Blocked").color(RED).strong());
                 for t in &self.tasks.blocked {
@@ -450,11 +457,11 @@ impl App {
             for t in self.tasks.recent_done.iter().rev() {
                 ui.label(RichText::new(short(t)).weak()).on_hover_text(t);
             }
-        });
+        }
     }
 
     fn tab_log(&mut self, ui: &mut egui::Ui) {
-        egui::ScrollArea::vertical().stick_to_bottom(true).show(ui, |ui| {
+        egui::ScrollArea::vertical().max_height(430.0).stick_to_bottom(true).show(ui, |ui| {
             ui.label(RichText::new("Planner (all games)").strong());
             ui.add(egui::Label::new(RichText::new(&self.planner_log).monospace()));
             ui.add_space(8.0);
@@ -515,113 +522,131 @@ impl App {
             self.run_ai_checks(game);
             self.ai_model_input = keep;
         }
-        ui.label(RichText::new("The task AI writes the code. It runs on your own computer, free and unlimited.").strong());
-        ui.label(format!("Model used by this game: {model}"));
-        ui.add_space(2.0);
-        let installed = self.ai_models.lock().map(|m| m.clone()).unwrap_or_default();
-        ui.horizontal(|ui| {
-            ui.label("Choose model");
-            egui::ComboBox::from_id_salt("ai_model_pick")
-                .selected_text(self.ai_model_input.clone())
-                .width(230.0)
-                .show_ui(ui, |ui| {
-                    for m in &installed {
-                        ui.selectable_value(&mut self.ai_model_input, m.clone(), format!("{m}  (downloaded)"));
-                    }
-                    for (m, note) in localai::SUGGESTED {
-                        if !installed.iter().any(|i| i == m) {
-                            ui.selectable_value(&mut self.ai_model_input, m.to_string(), format!("{m}  ({note})"));
-                        }
-                    }
-                });
-        });
-        ui.horizontal(|ui| {
-            ui.label("Or type a name");
-            ui.add(egui::TextEdit::singleline(&mut self.ai_model_input).desired_width(230.0));
-        });
-        let chosen = self.ai_model_input.trim().to_string();
-        let have = installed.iter().any(|i| i == &chosen);
-        ui.horizontal(|ui| {
-            if !have && !chosen.is_empty() && ui.button("Download this model").clicked() {
-                self.msg = match localai::install(localai::Fix::Model, &chosen) {
-                    Ok(()) => "A download window opened. When it finishes, press Re-check.".to_string(),
-                    Err(e) => format!("Could not open the window: {e}"),
-                };
-            }
-            if chosen != model && ui.button("Use this model").clicked() {
-                self.msg = match localai::set_model(&game.path, &chosen) {
-                    Ok(()) => {
-                        let lines = self.snapshot();
-                        if procs::is_running(&lines, "loop.ps1", &game.path) {
-                            let _ = procs::request_stop(&game.path);
-                            if !self.restart_after_stop.contains(&game.path) {
-                                self.restart_after_stop.push(game.path.clone());
-                            }
-                            format!("Model set to {chosen}. The loop finishes its current task, then restarts by itself with the new model.")
-                        } else {
-                            format!("Model set to {chosen}. It is used the next time you press Start.")
-                        }
-                    }
-                    Err(e) => e,
-                };
-                self.run_ai_checks(game);
-            }
-        });
-        if ui.small_button(if self.browse_open { "Close model browser" } else { "Browse all models" }).clicked() {
-            self.browse_open = !self.browse_open;
-            if self.browse_open && self.browse_results.lock().map(|r| r.is_none()).unwrap_or(true) {
-                self.browse_search();
-            }
-        }
-        if self.browse_open {
-            self.browse_panel(ui);
-        }
-        ui.label(RichText::new("Bigger models write better code but are slower. A 6 GB graphics card runs 7B to 14B models fastest.").weak());
-        ui.add_space(4.0);
-        let checks = self.ai_checks.lock().ok().and_then(|g| g.clone());
-        match checks {
-            None => {
-                ui.label(RichText::new("Checking...").color(ORANGE));
-            }
-            Some(list) => {
-                let mut missing: Vec<localai::Fix> = list.iter().filter(|c| !c.ok).filter_map(|c| c.fix).collect();
-                if list.iter().any(|c| c.name == "Model" && !c.ok) && !missing.contains(&localai::Fix::Model) {
-                    missing.push(localai::Fix::Model);
+        page_intro(ui, "Task AI", "Writes the code. Runs on your own computer, free and unlimited.");
+
+        section(ui, "Requirements", |ui| {
+            let checks = self.ai_checks.lock().ok().and_then(|g| g.clone());
+            match checks {
+                None => {
+                    ui.label(RichText::new("Checking...").color(ORANGE));
                 }
-                if !missing.is_empty() && ui.button("Install everything missing (one window)").clicked() {
-                    self.msg = match localai::install_all(&missing, &model) {
-                        Ok(()) => "An install window opened. Let it finish, then press Re-check (no restart needed).".to_string(),
-                        Err(e) => format!("Could not open the install window: {e}"),
-                    };
-                }
-                for c in list {
-                    ui.horizontal(|ui| {
-                        let (mark, col) = if c.ok { ("OK", GREEN) } else { ("X ", ORANGE) };
-                        ui.label(RichText::new(format!("{mark} {}", c.name)).color(col).strong());
-                        ui.label(RichText::new(&c.detail).weak());
-                        if !c.ok {
-                            if let Some(fix) = c.fix {
-                                if ui.small_button("Install").clicked() {
-                                    self.msg = match localai::install(fix, &model) {
-                                        Ok(()) => "An install window opened. Follow it, then press Re-check.".to_string(),
-                                        Err(e) => format!("Could not open the install window: {e}"),
-                                    };
+                Some(list) => {
+                    let mut missing: Vec<localai::Fix> = list.iter().filter(|c| !c.ok).filter_map(|c| c.fix).collect();
+                    if list.iter().any(|c| c.name == "Model" && !c.ok) && !missing.contains(&localai::Fix::Model) {
+                        missing.push(localai::Fix::Model);
+                    }
+                    egui::Grid::new("req_grid").num_columns(4).spacing([12.0, 8.0]).show(ui, |ui| {
+                        for c in &list {
+                            dot(ui, c.ok);
+                            ui.label(RichText::new(c.name).strong());
+                            ui.label(RichText::new(&c.detail).weak());
+                            if !c.ok {
+                                if let Some(fix) = c.fix {
+                                    if ui.small_button("Install").clicked() {
+                                        self.msg = match localai::install(fix, &model) {
+                                            Ok(()) => "An install window opened. Follow it, the list updates by itself.".to_string(),
+                                            Err(e) => format!("Could not open the install window: {e}"),
+                                        };
+                                    }
                                 }
                             }
+                            ui.end_row();
+                        }
+                    });
+                    ui.add_space(4.0);
+                    ui.horizontal(|ui| {
+                        if !missing.is_empty() && ui.button("Install everything missing").clicked() {
+                            self.msg = match localai::install_all(&missing, &model) {
+                                Ok(()) => "An install window opened. Let it finish, the list updates by itself.".to_string(),
+                                Err(e) => format!("Could not open the install window: {e}"),
+                            };
+                        }
+                        if ui.button("Re-check").clicked() {
+                            let keep = self.ai_model_input.clone();
+                            self.run_ai_checks(game);
+                            self.ai_model_input = keep;
                         }
                     });
                 }
             }
-        }
-        ui.add_space(6.0);
-        if ui.button("Re-check").clicked() {
-            self.run_ai_checks(game);
-        }
-        ui.add_space(4.0);
-        ui.label(RichText::new("Needs a computer with a good graphics card and 32 GB RAM for this model. Godot is a manual download from godotengine.org.").weak());
+        });
+
+        section(ui, "Model", |ui| {
+            let installed = self.ai_models.lock().map(|m| m.clone()).unwrap_or_default();
+            ui.horizontal(|ui| {
+                ui.label("In use by this game:");
+                ui.label(RichText::new(&model).strong().color(GREEN));
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                ui.label("Pick from list");
+                egui::ComboBox::from_id_salt("ai_model_pick")
+                    .selected_text(self.ai_model_input.clone())
+                    .width(260.0)
+                    .show_ui(ui, |ui| {
+                        for m in &installed {
+                            ui.selectable_value(&mut self.ai_model_input, m.clone(), format!("{m}  (downloaded)"));
+                        }
+                        for (m, note) in localai::SUGGESTED {
+                            if !installed.iter().any(|i| i == m) {
+                                ui.selectable_value(&mut self.ai_model_input, m.to_string(), format!("{m}  ({note})"));
+                            }
+                        }
+                    });
+            });
+            ui.horizontal(|ui| {
+                ui.label("Or type a name");
+                ui.add(egui::TextEdit::singleline(&mut self.ai_model_input).desired_width(260.0));
+            });
+            let chosen = self.ai_model_input.trim().to_string();
+            let have = installed.iter().any(|i| i == &chosen);
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if !have && !chosen.is_empty() && ui.button("Download this model").clicked() {
+                    self.msg = match localai::install(localai::Fix::Model, &chosen) {
+                        Ok(()) => "A download window opened. When it finishes, press Re-check.".to_string(),
+                        Err(e) => format!("Could not open the window: {e}"),
+                    };
+                }
+                if chosen != model && have && ui.button("Use this model").clicked() {
+                    self.msg = match localai::set_model(&game.path, &chosen) {
+                        Ok(()) => {
+                            let lines = self.snapshot();
+                            if procs::is_running(&lines, "loop.ps1", &game.path) {
+                                let _ = procs::request_stop(&game.path);
+                                if !self.restart_after_stop.contains(&game.path) {
+                                    self.restart_after_stop.push(game.path.clone());
+                                }
+                                format!("Model set to {chosen}. The loop finishes its current task, then restarts by itself with the new model.")
+                            } else {
+                                format!("Model set to {chosen}. It is used the next time you press Start.")
+                            }
+                        }
+                        Err(e) => e,
+                    };
+                    self.run_ai_checks(game);
+                }
+                if ui.button(if self.browse_open { "Close browser" } else { "Browse all models" }).clicked() {
+                    self.browse_open = !self.browse_open;
+                    if self.browse_open && self.browse_results.lock().map(|r| r.is_none()).unwrap_or(true) {
+                        self.browse_search();
+                    }
+                }
+            });
+            if !have && !chosen.is_empty() {
+                ui.label(RichText::new("This model is not downloaded yet. Press Download first.").color(ORANGE));
+            }
+            if self.browse_open {
+                ui.add_space(6.0);
+                self.browse_panel(ui);
+            }
+            ui.add_space(4.0);
+            ui.label(RichText::new("Bigger models write better code but are slower. A 6 GB graphics card runs 7B to 14B models fastest.").weak().small());
+        });
     }
 
     fn tab_stats(&mut self, ui: &mut egui::Ui, game: &Game) {
+        page_intro(ui, "Performance", "How fast the AI works and how hard it uses your computer.");
         if self.perf_for != game.path || self.perf_time.elapsed() > Duration::from_secs(20) {
             if self.perf_for != game.path {
                 if let Ok(mut p) = self.perf.lock() {
@@ -818,45 +843,49 @@ impl App {
     }
 
     fn tab_phone(&mut self, ui: &mut egui::Ui) {
-        ui.label(RichText::new("Control every game from your phone").strong());
-        if let Some(e) = &self.phone.error {
-            ui.label(RichText::new(e).color(ORANGE));
-            ui.label("Another program may use the port. Close it and restart this app.");
+        page_intro(ui, "Phone", "Control every game from your phone: status, tasks, performance, start and stop.");
+        if let Some(e) = self.phone.error.clone() {
+            section(ui, "Problem", |ui| {
+                ui.label(RichText::new(e).color(ORANGE));
+                ui.label("Another program may use the port. Close it and restart this app.");
+            });
             return;
         }
         let host = self.phone_ip.clone().unwrap_or_else(|| "this-computer-ip".to_string());
         let url = format!("http://{host}:{}/?k={}", companion::PORT, self.phone.key);
         let local = format!("http://localhost:{}/?k={}", companion::PORT, self.phone.key);
-        if self.phone_ip.is_none() {
-            ui.label(RichText::new("Tailscale was not found, so the page is open on your home network only. Install Tailscale on this computer and your phone to use it anywhere.").color(ORANGE));
-        } else {
-            ui.label(RichText::new("OK Tailscale found. Your phone needs Tailscale too, signed in to the same account.").color(GREEN));
-        }
-        ui.add_space(6.0);
-        ui.label("1. On your phone, open this link:");
-        ui.add(egui::TextEdit::singleline(&mut url.clone()).desired_width(f32::INFINITY));
-        ui.horizontal(|ui| {
-            if ui.button("Copy link").clicked() {
-                ui.ctx().copy_text(url.clone());
-                self.msg = "Link copied. Send it to your phone, for example by WhatsApp to yourself.".to_string();
-            }
-            if ui.button("Open here to test").clicked() {
-                procs::open_url(&local);
+        section(ui, "1. Tailscale", |ui| {
+            ui.horizontal(|ui| {
+                dot(ui, self.phone_ip.is_some());
+                if self.phone_ip.is_some() {
+                    ui.label("Tailscale found. Your phone needs Tailscale too, signed in to the same account.");
+                } else {
+                    ui.label(RichText::new("Not found. The page works on your home network only. Install Tailscale on this computer and your phone to use it anywhere.").color(ORANGE));
+                }
+            });
+        });
+        section(ui, "2. Open the link on your phone", |ui| {
+            ui.add(egui::TextEdit::singleline(&mut url.clone()).desired_width(f32::INFINITY));
+            ui.horizontal(|ui| {
+                if ui.button("Copy link").clicked() {
+                    ui.ctx().copy_text(url.clone());
+                    self.msg = "Link copied. Send it to yourself, for example by WhatsApp.".to_string();
+                }
+                if ui.button("Open here to test").clicked() {
+                    procs::open_url(&local);
+                }
+            });
+            ui.label(RichText::new("The link contains your secret key. Only share it with yourself.").weak().small());
+        });
+        section(ui, "3. If the phone cannot connect", |ui| {
+            ui.label("Allow the app through the Windows firewall. Windows asks for admin once.");
+            if ui.button("Allow phone access").clicked() {
+                self.msg = match companion::open_firewall() {
+                    Ok(()) => "Approve the Windows prompt, then try the link again.".to_string(),
+                    Err(e) => format!("Could not open the prompt: {e}"),
+                };
             }
         });
-        ui.add_space(6.0);
-        ui.label("2. If the phone cannot connect, allow it through the Windows firewall (asks for admin once):");
-        if ui.button("Allow phone access").clicked() {
-            self.msg = match companion::open_firewall() {
-                Ok(()) => "Approve the Windows prompt, then try the link again.".to_string(),
-                Err(e) => format!("Could not open the prompt: {e}"),
-            };
-        }
-        ui.add_space(6.0);
-        ui.label(RichText::new("The link contains your secret key, so only share it with yourself. The page lets you start, stop and add tasks.").weak());
-        if !self.msg.is_empty() {
-            ui.label(RichText::new(&self.msg).color(ORANGE));
-        }
     }
 
     fn test_result(&self) -> Option<(bool, String)> {
@@ -868,14 +897,15 @@ impl App {
     }
 
     fn tab_planner(&mut self, ui: &mut egui::Ui, game: &Game) {
-        ui.label(RichText::new("Which AI plans new tasks when the task list is empty?").strong());
-        ui.label("It only reads your project and writes task lines. It never edits your game.");
-        ui.add_space(4.0);
+        page_intro(ui, "Planner AI", "Plans new tasks when the list is empty. It only reads your project and writes task lines, it never edits your game.");
         let before = self.planner.provider.clone();
-        ui.horizontal(|ui| {
-            ui.radio_value(&mut self.planner.provider, "claude".to_string(), "Claude Code");
-            ui.radio_value(&mut self.planner.provider, "codex".to_string(), "Codex (ChatGPT)");
-            ui.radio_value(&mut self.planner.provider, "off".to_string(), "Off");
+        section(ui, "Which AI plans?", |ui| {
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut self.planner.provider, "claude".to_string(), "Claude Code");
+                ui.radio_value(&mut self.planner.provider, "codex".to_string(), "Codex (ChatGPT)");
+                ui.radio_value(&mut self.planner.provider, "off".to_string(), "Off");
+            });
+            ui.label(RichText::new("Needs a paid Claude plan (Claude Code) or a ChatGPT plan (Codex).").weak().small());
         });
         if before != self.planner.provider {
             self.login_checked_for.clear();
@@ -884,142 +914,193 @@ impl App {
                 *t = (false, String::new());
             }
         }
-        ui.add_space(6.0);
         let provider = self.planner.provider.clone();
         if provider == "off" {
             ui.label("The planner is off. The AI loop only works through tasks you add yourself.");
         } else {
-            let ver = self.planner_version.lock().ok().and_then(|g| g.clone());
-            let (txt, col) = match (self.planner_installed, ver) {
-                (true, Some(v)) => (format!("OK Installed ({v})"), GREEN),
-                (true, None) => ("OK Installed (version unknown)".to_string(), GREEN),
-                (false, _) => ("X  Not installed. Press 1. Install.".to_string(), ORANGE),
-            };
-            ui.label(RichText::new(txt).color(col));
-            let (login_txt, login_col) = match self.test_result() {
-                Some((true, _)) => ("OK Logged in (last test passed)".to_string(), GREEN),
-                Some((false, t)) if t != "Testing..." => (format!("X  Login not confirmed: {t}"), ORANGE),
-                Some(_) => ("Testing login...".to_string(), Color32::GRAY),
-                None => match planner::last_run(&self.full_planner_log()) {
-                    Some((true, _)) => ("OK Logged in (the planner worked recently)".to_string(), GREEN),
-                    Some((false, t)) => (format!("X  {t}"), ORANGE),
-                    None => ("? Login not checked yet. Press 3. Test connection.".to_string(), Color32::GRAY),
-                },
-            };
-            ui.label(RichText::new(login_txt).color(login_col));
-            if let Some((ok, t)) = planner::last_run(&self.full_planner_log()) {
-                ui.label(RichText::new(format!("Last planner run: {t}")).color(if ok { GREEN } else { ORANGE }));
-            }
-            ui.label("Needs a paid Claude plan (Claude Code) or a ChatGPT plan (Codex).");
+            section(ui, "Status", |ui| {
+                let ver = self.planner_version.lock().ok().and_then(|g| g.clone());
+                let (inst_ok, inst_txt) = match (self.planner_installed, ver) {
+                    (true, Some(v)) => (true, format!("Installed ({v})")),
+                    (true, None) => (true, "Installed".to_string()),
+                    (false, _) => (false, "Not installed. Press Install.".to_string()),
+                };
+                let last = planner::last_run(&self.full_planner_log());
+                let (login_ok, login_txt) = match self.test_result() {
+                    Some((true, _)) => (Some(true), "Logged in (test passed)".to_string()),
+                    Some((false, t)) if t != "Testing..." => (Some(false), format!("Login not confirmed: {t}")),
+                    Some(_) => (None, "Testing login...".to_string()),
+                    None => match &last {
+                        Some((true, _)) => (Some(true), "Logged in (the planner worked recently)".to_string()),
+                        Some((false, t)) => (Some(false), t.clone()),
+                        None => (None, "Login not checked yet. Press Test connection.".to_string()),
+                    },
+                };
+                egui::Grid::new("planner_status").num_columns(3).spacing([12.0, 8.0]).show(ui, |ui| {
+                    dot(ui, inst_ok);
+                    ui.label(RichText::new("Install").strong());
+                    ui.label(RichText::new(inst_txt).weak());
+                    ui.end_row();
+                    dot(ui, login_ok == Some(true));
+                    ui.label(RichText::new("Login").strong());
+                    ui.label(RichText::new(login_txt).weak());
+                    ui.end_row();
+                    if let Some((ok, t)) = &last {
+                        dot(ui, *ok);
+                        ui.label(RichText::new("Last run").strong());
+                        ui.label(RichText::new(t).weak());
+                        ui.end_row();
+                    }
+                });
+                ui.add_space(6.0);
+                ui.horizontal(|ui| {
+                    if ui.button("Install").clicked() {
+                        self.msg = match planner::open_install(&provider) {
+                            Ok(()) => "An install window opened. Follow it, then press Log in.".to_string(),
+                            Err(e) => format!("Could not open the install window: {e}"),
+                        };
+                    }
+                    if ui.button("Log in").clicked() {
+                        self.msg = match planner::open_login(&provider) {
+                            Ok(()) => "A login window opened. Finish the login, then press Test connection.".to_string(),
+                            Err(e) => format!("Could not open the login window: {e}"),
+                        };
+                    }
+                    let busy = self.planner_test.lock().map(|t| t.1 == "Testing...").unwrap_or(false);
+                    if ui.add_enabled(!busy, egui::Button::new("Test connection")).clicked() {
+                        if let Ok(mut t) = self.planner_test.lock() {
+                            *t = (false, "Testing...".to_string());
+                        }
+                        let shared = self.planner_test.clone();
+                        let prov = provider.clone();
+                        std::thread::spawn(move || {
+                            let result = planner::test_connection(&prov);
+                            if let Ok(mut t) = shared.lock() {
+                                *t = result;
+                            }
+                        });
+                    }
+                });
+            });
+        }
+        section(ui, "Limits", |ui| {
+            egui::Grid::new("planner_limits").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+                ui.label("Tasks per request");
+                ui.add(egui::DragValue::new(&mut self.planner.batch).range(10..=100));
+                ui.end_row();
+                ui.label("Max requests per day");
+                ui.add(egui::DragValue::new(&mut self.planner.max_per_day).range(1..=30));
+                ui.end_row();
+            });
             ui.add_space(4.0);
             ui.horizontal(|ui| {
-                if ui.button("1. Install").clicked() {
-                    self.msg = match planner::open_install(&provider) {
-                        Ok(()) => "An install window opened. Follow it, then press Log in.".to_string(),
-                        Err(e) => format!("Could not open the install window: {e}"),
+                if ui.button("Save").clicked() {
+                    self.msg = match planner::save(&self.planner) {
+                        Ok(()) => "Saved. The planner reads it on its next round.".to_string(),
+                        Err(e) => format!("Could not save: {e}"),
                     };
                 }
-                if ui.button("2. Log in").clicked() {
-                    self.msg = match planner::open_login(&provider) {
-                        Ok(()) => "A login window opened. Finish the login, then press Test connection.".to_string(),
-                        Err(e) => format!("Could not open the login window: {e}"),
-                    };
-                }
-                let busy = self.planner_test.lock().map(|t| t.1 == "Testing...").unwrap_or(false);
-                if ui.add_enabled(!busy, egui::Button::new("3. Test connection")).clicked() {
-                    if let Ok(mut t) = self.planner_test.lock() {
-                        *t = (false, "Testing...".to_string());
-                    }
-                    let shared = self.planner_test.clone();
-                    let prov = provider.clone();
-                    std::thread::spawn(move || {
-                        let result = planner::test_connection(&prov);
-                        if let Ok(mut t) = shared.lock() {
-                            *t = result;
-                        }
-                    });
+                if ui.button("Restart planner").clicked() {
+                    let _ = planner::save(&self.planner);
+                    procs::restart_planner(&game.path);
+                    self.msg = "Planner restarting...".to_string();
                 }
             });
-            let (ok, text) = self.planner_test.lock().map(|t| t.clone()).unwrap_or((false, String::new()));
-            if !text.is_empty() {
-                let col = if ok { GREEN } else if text == "Testing..." { Color32::GRAY } else { ORANGE };
-                ui.label(RichText::new(text).color(col));
-            }
-        }
-        ui.add_space(8.0);
-        ui.horizontal(|ui| {
-            ui.label("Tasks per request");
-            ui.add(egui::DragValue::new(&mut self.planner.batch).range(10..=100));
-            ui.label("Max requests per day");
-            ui.add(egui::DragValue::new(&mut self.planner.max_per_day).range(1..=30));
-        });
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            if ui.button("Save").clicked() {
-                self.msg = match planner::save(&self.planner) {
-                    Ok(()) => "Saved. The planner reads it on its next round.".to_string(),
-                    Err(e) => format!("Could not save: {e}"),
-                };
-            }
-            if ui.button("Restart planner").clicked() {
-                let _ = planner::save(&self.planner);
-                procs::restart_planner(&game.path);
-                self.msg = "Planner restarting...".to_string();
-            }
         });
     }
 
     fn tab_setup(&mut self, ui: &mut egui::Ui, game: &Game) {
+        page_intro(ui, "Setup", "Files this game needs so the AI loop can work.");
         let missing = setup::missing(&game.path);
-        if missing.is_empty() {
-            ui.label(RichText::new("Setup looks complete.").color(GREEN));
-        } else {
-            ui.label(RichText::new("Missing in this game folder:").color(ORANGE));
-            for m in &missing {
-                ui.label(format!("  - {m}"));
-            }
-            let source = self
-                .cfg
-                .games
-                .iter()
-                .find(|g| g.path != game.path && Path::new(&g.path).join("loop.ps1").exists())
-                .cloned();
-            if let Some(src) = source {
-                if ui.button(format!("Copy setup files from {}", src.name)).clicked() {
-                    self.msg = match setup::install_from(&game.path, &src.path) {
-                        Ok(done) if done.is_empty() => "Nothing to copy".to_string(),
-                        Ok(done) => done.join(", "),
-                        Err(e) => format!("Setup failed: {e}"),
-                    };
+        section(ui, "Game files", |ui| {
+            if missing.is_empty() {
+                ui.horizontal(|ui| {
+                    dot(ui, true);
+                    ui.label("Everything is in place.");
+                });
+            } else {
+                for m in &missing {
+                    ui.horizontal(|ui| {
+                        dot(ui, false);
+                        ui.label(format!("Missing: {m}"));
+                    });
+                }
+                let source = self
+                    .cfg
+                    .games
+                    .iter()
+                    .find(|g| g.path != game.path && Path::new(&g.path).join("loop.ps1").exists())
+                    .cloned();
+                if let Some(src) = source {
+                    ui.add_space(4.0);
+                    if ui.button(format!("Copy setup files from {}", src.name)).clicked() {
+                        self.msg = match setup::install_from(&game.path, &src.path) {
+                            Ok(done) if done.is_empty() => "Nothing to copy".to_string(),
+                            Ok(done) => done.join(", "),
+                            Err(e) => format!("Setup failed: {e}"),
+                        };
+                    }
                 }
             }
-        }
-        ui.add_space(8.0);
-        ui.label("Before the first Start of a new game:");
-        ui.label("  1. Check that loop.ps1 tests suit this game (the quality gate).");
-        ui.label("  2. Edit HANDOFF.md so the rules match this game.");
-        ui.label("  3. Make a first git commit of a project that runs cleanly.");
-        ui.add_space(8.0);
-        if !self.confirm_remove {
-            if ui.button("Remove this game from the list (files stay)").clicked() {
-                self.confirm_remove = true;
+        });
+        section(ui, "Before the first Start of a new game", |ui| {
+            ui.label("1. Check that the tests in loop.ps1 suit this game (the quality gate).");
+            ui.label("2. Edit HANDOFF.md so the rules match this game.");
+            ui.label("3. Make a first git commit of a project that runs cleanly.");
+        });
+        section(ui, "Remove game", |ui| {
+            if !self.confirm_remove {
+                if ui.button("Remove this game from the list (files stay)").clicked() {
+                    self.confirm_remove = true;
+                }
+            } else {
+                ui.label(RichText::new("Remove this game from the list? Your files are not deleted.").color(ORANGE));
+                ui.horizontal(|ui| {
+                    if ui.button("Yes, remove").clicked() {
+                        self.cfg.games.remove(self.sel);
+                        config::save(&self.cfg);
+                        self.sel = 0;
+                        self.confirm_remove = false;
+                        self.refresh();
+                    }
+                    if ui.button("Cancel").clicked() {
+                        self.confirm_remove = false;
+                    }
+                });
             }
-        } else {
-            ui.label(RichText::new("Remove this game from the list? Your files are not deleted.").color(ORANGE));
-            ui.horizontal(|ui| {
-                if ui.button("Yes, remove").clicked() {
-                    self.cfg.games.remove(self.sel);
-                    config::save(&self.cfg);
-                    self.sel = 0;
-                    self.confirm_remove = false;
-                    self.refresh();
-                }
-                if ui.button("Cancel").clicked() {
-                    self.confirm_remove = false;
-                }
-            });
-        }
+        });
     }
+}
+
+fn page_intro(ui: &mut egui::Ui, title: &str, text: &str) {
+    ui.add_space(4.0);
+    ui.label(RichText::new(title).size(18.0).strong());
+    ui.label(RichText::new(text).weak());
+    ui.add_space(6.0);
+}
+
+// A titled box that fills the width, used to group related controls.
+fn section(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
+    ui.label(RichText::new(title).strong().size(14.0));
+    ui.add_space(2.0);
+    egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        add(ui);
+    });
+    ui.add_space(10.0);
+}
+
+fn status_chip(ui: &mut egui::Ui, text: &str, on: bool, warn: bool) {
+    let col = if warn { ORANGE } else if on { GREEN } else { Color32::GRAY };
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 14.0), egui::Sense::hover());
+    ui.painter().circle_filled(rect.center(), 4.5, col);
+    ui.label(RichText::new(text).color(if on || warn { col } else { Color32::LIGHT_GRAY }));
+    ui.add_space(8.0);
+}
+
+fn dot(ui: &mut egui::Ui, ok: bool) {
+    let (rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
+    ui.painter().circle_filled(rect.center(), 5.5, if ok { GREEN } else { ORANGE });
 }
 
 fn gauge(ui: &mut egui::Ui, name: &str, value: f32, max: f32, unit: &str) {
@@ -1051,6 +1132,14 @@ fn short(t: &str) -> String {
 
 impl eframe::App for App {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
+        if !self.styled {
+            self.styled = true;
+            root.ctx().global_style_mut(|st| {
+                st.spacing.item_spacing = egui::vec2(8.0, 6.0);
+                st.spacing.button_padding = egui::vec2(10.0, 5.0);
+                st.spacing.interact_size.y = 26.0;
+            });
+        }
         if self.last_refresh.elapsed() > Duration::from_secs(2) {
             self.refresh();
         }
@@ -1071,7 +1160,7 @@ impl eframe::App for App {
                 return;
             };
             self.header(ui, &game);
-            match self.tab {
+            egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.tab {
                 Tab::Tasks => self.tab_tasks(ui, &game),
                 Tab::Log => self.tab_log(ui),
                 Tab::LocalAi => self.tab_local_ai(ui, &game),
@@ -1079,7 +1168,7 @@ impl eframe::App for App {
                 Tab::Stats => self.tab_stats(ui, &game),
                 Tab::Phone => self.tab_phone(ui),
                 Tab::Setup => self.tab_setup(ui, &game),
-            }
+            });
         });
     }
 }
