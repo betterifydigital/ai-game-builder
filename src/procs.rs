@@ -83,6 +83,47 @@ pub fn start_loop(path: &str) -> Result<(), String> {
     background(&mut cmd)
 }
 
+// Safe restart of a stuck loop. Nothing in the game folder is changed or deleted:
+// 1) a backup of the uncommitted changes is saved as a patch in LocalAI\\restart-backups,
+// 2) only the loop.ps1 process of this game (and its children) is stopped,
+// 3) the loop is started again; the unfinished task is still open, so it is retried.
+pub fn restart_loop(path: &str) {
+    let path = path.to_string();
+    std::thread::spawn(move || {
+        let dir = Path::new(&path);
+        let backups = crate::config::home_dir().join("restart-backups");
+        if std::fs::create_dir_all(&backups).is_ok() {
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_secs())
+                .unwrap_or(0);
+            let mut git = Command::new("git");
+            git.args(["diff", "HEAD"]).current_dir(dir).stdin(Stdio::null()).stderr(Stdio::null()).stdout(Stdio::piped());
+            #[cfg(windows)]
+            git.creation_flags(CREATE_NO_WINDOW);
+            if let Ok(out) = git.output() {
+                if !out.stdout.is_empty() {
+                    let _ = std::fs::write(backups.join(format!("{stamp}.patch")), &out.stdout);
+                }
+            }
+        }
+        let want = path.replace('/', "\\").trim_end_matches('\\').to_lowercase().replace('\'', "''");
+        let script = format!(
+            "Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -match 'loop\\.ps1' -and $_.CommandLine.ToLower().Contains('{want}') -and $_.ProcessId -ne $PID }} | ForEach-Object {{ taskkill /PID $_.ProcessId /T /F | Out-Null }}"
+        );
+        let mut kill = Command::new("powershell.exe");
+        kill.args(["-NoProfile", "-NonInteractive", "-Command", &script])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        kill.creation_flags(CREATE_NO_WINDOW);
+        let _ = kill.status();
+        std::thread::sleep(Duration::from_secs(3));
+        let _ = start_loop(&path);
+    });
+}
+
 pub fn start_planner(path: &str) -> Result<(), String> {
     start_script("refill.ps1", path)
 }

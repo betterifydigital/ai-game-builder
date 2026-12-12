@@ -294,6 +294,10 @@ fn handle(
         ("POST", "/api/stop") => {
             json!({"msg": match procs::request_stop(&game.path) { Ok(()) => "Stop requested, ends after the current task".to_string(), Err(e) => e }})
         }
+        ("POST", "/api/restart") => {
+            procs::restart_loop(&game.path);
+            json!({"msg": "Restarting the loop. Unsaved changes are backed up first, nothing is deleted."})
+        }
         ("POST", "/api/add") => {
             let text = r.body.trim();
             if text.is_empty() {

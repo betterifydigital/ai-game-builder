@@ -123,6 +123,15 @@ impl App {
                     procs::open_folder(&game.path);
                 }
                 // One button: Start when stopped, Stop after task while running.
+                let stuck_now = loop_on
+                    && !idle
+                    && logs::quiet_minutes(Path::new(&game.path)).map_or(false, |m| m >= logs::STUCK_MINUTES);
+                if stuck_now {
+                    if theme::secondary_button(ui, "Restart loop").clicked() {
+                        procs::restart_loop(&game.path);
+                        self.msg = "Restarting the loop. A backup of unsaved changes goes to the LocalAI restart-backups folder. Nothing is deleted.".to_string();
+                    }
+                }
                 if stopping {
                     theme::danger_button(ui, "Stopping...", false);
                 } else if loop_on {
