@@ -182,7 +182,7 @@ impl App {
             if let Some(t) = &next {
                 theme::card(ui, GREEN_BG, Color32::from_rgb(0x2B, 0x5A, 0x3C), |ui| {
                     theme::small_caps(ui, "Current task");
-                    ui.label(RichText::new(short(t)).size(18.0).strong().color(TEXT)).on_hover_text(t);
+                    ui.add(egui::Label::new(RichText::new(short(t)).size(18.0).strong().color(TEXT)).wrap()).on_hover_text(t);
                     let note = if stopping { "This task will finish. No new task will start." } else { "Checks must pass before changes are saved." };
                     ui.label(RichText::new(note).size(12.0).color(SECONDARY));
                 });
@@ -230,7 +230,7 @@ impl App {
                     ui.horizontal(|ui| {
                         theme::dot(ui, theme::RED);
                         ui.vertical(|ui| {
-                            ui.label(RichText::new(row_title(t)).color(TEXT)).on_hover_text(title_of(t));
+                            ui.add(egui::Label::new(RichText::new(row_title(t)).color(TEXT)).truncate()).on_hover_text(title_of(t));
                             let d = detail_of(t);
                             if !d.is_empty() {
                                 ui.label(RichText::new(short(&d)).size(12.0).color(RED_TEXT));
@@ -260,7 +260,7 @@ impl App {
             theme::card(ui, CARD, theme::BORDER, |ui| {
                 let shown = self.tasks.open.len().min(40);
                 for (i, t) in self.tasks.open.iter().take(40).enumerate() {
-                    ui.label(RichText::new(row_title(t)).color(TEXT)).on_hover_text(title_of(t));
+                    ui.add(egui::Label::new(RichText::new(row_title(t)).color(TEXT)).truncate()).on_hover_text(title_of(t));
                     if i + 1 < shown {
                         ui.separator();
                     }
@@ -280,7 +280,7 @@ impl App {
             for t in self.tasks.recent_done.iter().rev() {
                 ui.horizontal(|ui| {
                     theme::dot(ui, GREEN);
-                    ui.label(RichText::new(row_title(t)).color(SECONDARY)).on_hover_text(title_of(t));
+                    ui.add(egui::Label::new(RichText::new(row_title(t)).color(SECONDARY)).truncate()).on_hover_text(title_of(t));
                 });
             }
         });
