@@ -67,6 +67,7 @@ pub const SUGGESTED: [&str; 5] = [
 
 // Names of the models Ollama has downloaded (first column of `ollama list`).
 pub fn installed_models() -> Vec<String> {
+    crate::pathenv::refresh();
     run(&["ollama", "list"])
         .map(|t| {
             t.lines()
@@ -111,7 +112,17 @@ fn replace_model(text: &str, model: &str) -> Option<String> {
     if found { Some(out) } else { None }
 }
 
+// Starts the Ollama server in the background if it is installed but not answering.
+pub fn start_ollama() {
+    let mut cmd = Command::new("cmd");
+    cmd.args(["/C", "ollama", "serve"]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW | 0x0000_0200);
+    let _ = cmd.spawn();
+}
+
 pub fn run_checks(model: &str) -> Vec<Check> {
+    crate::pathenv::refresh();
     let mut v = Vec::new();
     let git = run(&["git", "--version"]);
     v.push(Check { name: "Git", ok: git.is_some(), detail: git.map(|t| first_line(&t)).unwrap_or("not found".into()), fix: Some(Fix::Git) });
@@ -120,11 +131,16 @@ pub fn run_checks(model: &str) -> Vec<Check> {
     let ol = run(&["ollama", "--version"]);
     let ol_ok = ol.is_some();
     v.push(Check { name: "Ollama installed", ok: ol_ok, detail: ol.map(|t| first_line(&t)).unwrap_or("not found".into()), fix: Some(Fix::Ollama) });
-    let list = if ol_ok { run(&["ollama", "list"]) } else { None };
+    let mut list = if ol_ok { run(&["ollama", "list"]) } else { None };
+    if ol_ok && list.is_none() {
+        start_ollama();
+        std::thread::sleep(std::time::Duration::from_secs(4));
+        list = run(&["ollama", "list"]);
+    }
     v.push(Check {
         name: "Ollama running",
         ok: list.is_some(),
-        detail: if list.is_some() { "answering".into() } else if ol_ok { "not answering: open the Ollama app".into() } else { "install Ollama first".into() },
+        detail: if list.is_some() { "answering".into() } else if ol_ok { "could not start, open the Ollama app".into() } else { "install Ollama first".into() },
         fix: None,
     });
     let has_model = list.as_ref().map(|l| l.to_lowercase().contains(&model.to_lowercase())).unwrap_or(false);
@@ -168,20 +184,20 @@ pub fn install_all(missing: &[Fix], model: &str) -> Result<(), String> {
     }
     if missing.contains(&Fix::Model) || missing.contains(&Fix::Ollama) {
         s.push_str(&format!(
-            "Write-Host '== Model {model} (large download) =='\r\n$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')\r\nStart-Sleep 5\r\nollama pull {model}\r\n"
+            "Write-Host '== Model {model} (large download) =='\r\n$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')\r\nStart-Sleep 5\r\nStart-Process ollama -ArgumentList 'serve' -WindowStyle Hidden\r\nStart-Sleep 6\r\nollama pull {model}\r\n"
         ));
     }
-    s.push_str("Write-Host 'Finished. Close this window, restart the app and press Re-check.'\r\n");
+    s.push_str("Write-Host 'Finished. Close this window, press Re-check (no restart needed).'\r\n");
     run_visible(&s)
 }
 
 pub fn install(fix: Fix, model: &str) -> Result<(), String> {
     let s = match fix {
         Fix::Git => "winget install --id Git.Git -e\r\nWrite-Host 'Done. Close this window and press Re-check.'\r\n".to_string(),
-        Fix::Python => "winget install --id Python.Python.3.12 -e\r\nWrite-Host 'Done. Close this window, restart the app, press Re-check.'\r\n".to_string(),
+        Fix::Python => "winget install --id Python.Python.3.12 -e\r\nWrite-Host 'Done. Close this window, the app re-checks by itself.'\r\n".to_string(),
         Fix::Ollama => "winget install --id Ollama.Ollama -e\r\nWrite-Host 'Done. Open the Ollama app once, close this window, press Re-check.'\r\n".to_string(),
         Fix::Model => format!("Write-Host 'Downloading {model}, this is large and can take a while...'\r\nollama pull {model}\r\nWrite-Host 'Done. Close this window and press Re-check.'\r\n"),
-        Fix::Aider => "python -m pip install --upgrade aider-chat\r\nWrite-Host 'Done. Close this window, restart the app, press Re-check.'\r\n".to_string(),
+        Fix::Aider => "python -m pip install --upgrade aider-chat\r\nWrite-Host 'Done. Close this window, the app re-checks by itself.'\r\n".to_string(),
     };
     run_visible(&s)
 }

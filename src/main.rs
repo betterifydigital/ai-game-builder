@@ -4,6 +4,7 @@
 mod config;
 mod localai;
 mod logs;
+mod pathenv;
 mod planner;
 mod procs;
 mod scripts;

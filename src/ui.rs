@@ -557,7 +557,7 @@ impl App {
                 }
                 if !missing.is_empty() && ui.button("Install everything missing (one window)").clicked() {
                     self.msg = match localai::install_all(&missing, &model) {
-                        Ok(()) => "An install window opened. Let it finish, then restart the app and press Re-check.".to_string(),
+                        Ok(()) => "An install window opened. Let it finish, then press Re-check (no restart needed).".to_string(),
                         Err(e) => format!("Could not open the install window: {e}"),
                     };
                 }

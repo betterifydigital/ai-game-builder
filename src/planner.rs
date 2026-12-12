@@ -50,6 +50,7 @@ fn exe_name(provider: &str) -> &'static str {
 }
 
 pub fn is_installed(provider: &str) -> bool {
+    crate::pathenv::refresh();
     if provider == "off" {
         return true;
     }
@@ -62,6 +63,7 @@ pub fn is_installed(provider: &str) -> bool {
 
 // First line of "<tool> --version", or None when it cannot run.
 pub fn version(provider: &str) -> Option<String> {
+    crate::pathenv::refresh();
     if provider == "off" {
         return None;
     }
@@ -80,6 +82,7 @@ pub fn version(provider: &str) -> Option<String> {
 // Asks the CLI itself whether it is logged in, without using any AI quota.
 // Some(true/false) when the CLI answers clearly, None when it does not know.
 pub fn login_status(provider: &str) -> Option<bool> {
+    crate::pathenv::refresh();
     if provider == "off" {
         return None;
     }
@@ -179,6 +182,7 @@ fn has_word_ok(text: &str) -> bool {
 
 // Sends a tiny prompt and reports in plain words whether the AI answered.
 pub fn test_connection(provider: &str) -> (bool, String) {
+    crate::pathenv::refresh();
     if provider == "off" {
         return (true, "Planner is off, nothing to test.".to_string());
     }

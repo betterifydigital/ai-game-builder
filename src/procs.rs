@@ -69,6 +69,7 @@ pub fn request_stop(path: &str) -> Result<(), String> {
 }
 
 pub fn start_loop(path: &str) -> Result<(), String> {
+    crate::pathenv::refresh();
     let dir = Path::new(path);
     let script = dir.join("loop.ps1");
     if !script.exists() {
@@ -83,6 +84,7 @@ pub fn start_loop(path: &str) -> Result<(), String> {
 }
 
 pub fn start_planner(path: &str) -> Result<(), String> {
+    crate::pathenv::refresh();
     let home = crate::config::home_dir();
     let script = home.join("refill.ps1");
     if !script.exists() {
