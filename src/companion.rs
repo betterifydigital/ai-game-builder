@@ -14,6 +14,10 @@ use std::os::windows::process::CommandExt;
 
 pub const PORT: u16 = 8770;
 const PAGE: &str = include_str!("../assets/companion.html");
+const MANIFEST: &str = include_str!("../assets/manifest.webmanifest");
+const SW: &str = include_str!("../assets/sw.js");
+const ICON_192: &[u8] = include_bytes!("../assets/icon-192.png");
+const ICON_512: &[u8] = include_bytes!("../assets/icon-512.png");
 
 #[derive(Clone)]
 pub struct Info {
@@ -151,6 +155,15 @@ fn reply(s: &mut TcpStream, code: &str, ctype: &str, body: &str) {
     let _ = s.write_all(body.as_bytes());
 }
 
+fn reply_bytes(s: &mut TcpStream, ctype: &str, body: &[u8]) {
+    let head = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nCache-Control: max-age=86400\r\nConnection: close\r\n\r\n",
+        body.len()
+    );
+    let _ = s.write_all(head.as_bytes());
+    let _ = s.write_all(body);
+}
+
 fn param(q: &str, name: &str) -> Option<String> {
     q.split('&').find_map(|p| p.split_once('=').filter(|(k, _)| *k == name).map(|(_, v)| v.to_string()))
 }
@@ -171,6 +184,25 @@ fn handle(
     if r.path == "/" {
         reply(&mut s, "200 OK", "text/html", PAGE);
         return Some(());
+    }
+    match r.path.as_str() {
+        "/manifest.webmanifest" => {
+            reply(&mut s, "200 OK", "application/manifest+json", MANIFEST);
+            return Some(());
+        }
+        "/sw.js" => {
+            reply(&mut s, "200 OK", "application/javascript", SW);
+            return Some(());
+        }
+        "/icon-192.png" => {
+            reply_bytes(&mut s, "image/png", ICON_192);
+            return Some(());
+        }
+        "/icon-512.png" => {
+            reply_bytes(&mut s, "image/png", ICON_512);
+            return Some(());
+        }
+        _ => {}
     }
     if !r.path.starts_with("/api/") {
         reply(&mut s, "404 Not Found", "text/plain", "not found");
@@ -267,4 +299,36 @@ pub fn open_firewall() -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| e.to_string())
+}
+
+fn ts_out(args: &[&str]) -> Option<String> {
+    let mut cmd = Command::new("tailscale");
+    cmd.args(args).stdin(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
+    let o = cmd.output().ok()?;
+    Some(format!("{}{}", String::from_utf8_lossy(&o.stdout), String::from_utf8_lossy(&o.stderr)))
+}
+
+// The https address Tailscale serves our page on, if `tailscale serve` is set up for it.
+pub fn https_url() -> Option<String> {
+    let text = ts_out(&["serve", "status"])?;
+    if !text.contains(&PORT.to_string()) {
+        return None;
+    }
+    text.split_whitespace().find(|w| w.starts_with("https://")).map(|w| w.trim_end_matches('/').to_string())
+}
+
+// Turns on Tailscale's HTTPS in front of the page. Returns the https address or a plain-words problem.
+pub fn enable_https(ip: &str) -> Result<String, String> {
+    let target = format!("http://{ip}:{PORT}");
+    let out = ts_out(&["serve", "--bg", "--https=443", &target]).ok_or("Tailscale is not installed or not in PATH")?;
+    if let Some(url) = https_url() {
+        return Ok(url);
+    }
+    let low = out.to_lowercase();
+    if low.contains("https") && (low.contains("not enabled") || low.contains("enable") || low.contains("admin")) {
+        return Err("Tailscale HTTPS is off for your account. In the Tailscale admin page open DNS, turn on MagicDNS and HTTPS Certificates, then press this again.".to_string());
+    }
+    Err(format!("Could not enable HTTPS: {}", out.lines().take(3).collect::<Vec<_>>().join(" ")))
 }

@@ -1,5 +1,6 @@
 <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AI Game Builder</title>
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#141417"><link rel="apple-touch-icon" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <style>
 :root{--bg:#141417;--card:#1f1f25;--tx:#e8e8ea;--mut:#8b8b93;--ok:#50c878;--warn:#f0aa3c;--bad:#dc5050}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px system-ui,sans-serif;padding:12px;padding-bottom:70px}
@@ -13,6 +14,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#101013;borde
 .chart{display:flex;align-items:flex-end;gap:3px;height:90px}.chart div{flex:1;display:flex;flex-direction:column;justify-content:flex-end}.chart i{display:block;background:var(--ok)}.chart u{display:block;background:var(--bad)}
 </style></head><body>
 <h1>AI Game Builder</h1>
+<div id="offline" class="warn" style="display:none;margin:6px 0">Cannot reach the laptop. Is it on, with the app open and Tailscale connected?</div>
 <div id="login" style="display:none"><p>Open this page from the link shown in the app (it contains your key), or paste the key:</p><input id="key" placeholder="key"><button onclick="saveKey()">Save</button></div>
 <div id="app" style="display:none">
 <select id="game" onchange="load()"></select>
@@ -26,7 +28,7 @@ nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#101013;borde
 let K=localStorage.getItem('k')||'';const q=new URLSearchParams(location.search);if(q.get('k')){K=q.get('k');localStorage.setItem('k',K);history.replaceState(null,'','/')}
 let S=null,T='tasks';
 function saveKey(){K=document.getElementById('key').value.trim();localStorage.setItem('k',K);load()}
-async function api(p,opt={}){opt.headers={'X-Key':K};const r=await fetch(p,opt);if(r.status==401){document.getElementById('login').style.display='block';document.getElementById('app').style.display='none';throw 0}return r.json()}
+async function api(p,opt={}){opt.headers={'X-Key':K};let r;try{r=await fetch(p,opt)}catch(e){document.getElementById('offline').style.display='block';throw 0}document.getElementById('offline').style.display='none';if(r.status==401){document.getElementById('login').style.display='block';document.getElementById('app').style.display='none';throw 0}return r.json()}
 const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 async function load(){const g=document.getElementById('game');const gi=g.value||0;
  try{S=await api('/api/state?game='+gi)}catch(e){return}
@@ -59,5 +61,5 @@ function draw(){if(!S)return;let h='';
 async function act(a){const r=await api('/api/'+a+'?game='+document.getElementById('game').value,{method:'POST'});document.getElementById('msg').textContent=r.msg||'';setTimeout(load,1500)}
 async function addTask(){const el=document.getElementById('nt');if(!el.value.trim())return;const r=await api('/api/add?game='+document.getElementById('game').value,{method:'POST',body:el.value});el.value='';document.getElementById('msg').textContent=r.msg||'';load()}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{T=b.dataset.t;document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x==b));draw()});
-load();setInterval(load,5000);
+load();setInterval(load,5000);if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 </script></body></html>

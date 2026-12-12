@@ -46,6 +46,8 @@ pub struct App {
     styled: bool,
     phone: companion::Info,
     phone_ip: Option<String>,
+    phone_https: Option<String>,
+    phone_https_checked: bool,
     browse_open: bool,
     browse_query: String,
     browse_results: Arc<Mutex<Option<Vec<String>>>>,
@@ -115,6 +117,8 @@ impl App {
             styled: false,
             phone,
             phone_ip,
+            phone_https: None,
+            phone_https_checked: false,
             browse_open: false,
             browse_query: String::new(),
             browse_results: Arc::new(Mutex::new(None)),
@@ -936,8 +940,15 @@ impl App {
             });
             return;
         }
+        if !self.phone_https_checked {
+            self.phone_https_checked = true;
+            self.phone_https = companion::https_url();
+        }
         let host = self.phone_ip.clone().unwrap_or_else(|| "this-computer-ip".to_string());
-        let url = format!("http://{host}:{}/?k={}", companion::PORT, self.phone.key);
+        let url = match &self.phone_https {
+            Some(h) => format!("{h}/?k={}", self.phone.key),
+            None => format!("http://{host}:{}/?k={}", companion::PORT, self.phone.key),
+        };
         let local = format!("http://localhost:{}/?k={}", companion::PORT, self.phone.key);
         section(ui, "1. Tailscale", |ui| {
             ui.horizontal(|ui| {
@@ -962,7 +973,33 @@ impl App {
             });
             ui.label(RichText::new("The link contains your secret key. Only share it with yourself.").weak().small());
         });
-        section(ui, "3. If the phone cannot connect", |ui| {
+        section(ui, "3. Install it as an app (PWA)", |ui| {
+            ui.horizontal(|ui| {
+                dot(ui, self.phone_https.is_some());
+                if self.phone_https.is_some() {
+                    ui.label("Secure link is on. The link above is the installable one.");
+                } else {
+                    ui.label("Phones only offer Install on a secure (https) link. Tailscale can make one.");
+                }
+            });
+            if self.phone_https.is_none() {
+                if let Some(ip) = self.phone_ip.clone() {
+                    if ui.button("Turn on secure link (HTTPS)").clicked() {
+                        match companion::enable_https(&ip) {
+                            Ok(u) => {
+                                self.phone_https = Some(u);
+                                self.msg = "Secure link is on. Copy the new link to your phone.".to_string();
+                            }
+                            Err(e) => self.msg = e,
+                        }
+                    }
+                } else {
+                    ui.label(RichText::new("Needs Tailscale on this computer.").color(ORANGE));
+                }
+            }
+            ui.label(RichText::new("Android (Chrome): menu, then Install app. iPhone (Safari): Share, then Add to Home Screen.").weak().small());
+        });
+        section(ui, "4. If the phone cannot connect", |ui| {
             ui.label("Allow the app through the Windows firewall. Windows asks for admin once.");
             if ui.button("Allow phone access").clicked() {
                 self.msg = match companion::open_firewall() {
