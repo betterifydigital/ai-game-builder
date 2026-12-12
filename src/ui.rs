@@ -303,7 +303,15 @@ impl App {
                     self.tab = Tab::Tasks;
                 }
             }
-            ui.label(RichText::new("AI, planner, phone, updates").weak().small());
+            ui.horizontal(|ui| {
+                let on = self.phone.error.is_none();
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 14.0), egui::Sense::hover());
+                ui.painter().circle_filled(rect.center(), 4.5, if on { GREEN } else { Color32::GRAY });
+                if ui.small_button(if on { "Phone page: on" } else { "Phone page: off" }).clicked() {
+                    self.settings = true;
+                    self.tab = Tab::Phone;
+                }
+            });
             ui.separator();
             ui.label(RichText::new(format!("Version {}", update::VERSION)).weak());
             let checking = self.check.lock().map(|c| c.0).unwrap_or(false);
@@ -444,7 +452,6 @@ impl App {
             };
             status_chip(ui, text, ok, warn);
             status_chip(ui, if planner_on { "Planner: on" } else { "Planner: off" }, planner_on, false);
-            status_chip(ui, if self.phone.error.is_none() { "Phone page: on" } else { "Phone page: off" }, self.phone.error.is_none(), false);
         });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
@@ -468,10 +475,6 @@ impl App {
                 ui.horizontal(|ui| {
                     if ui.small_button("Open folder").clicked() {
                         procs::open_folder(&game.path);
-                    }
-                    if ui.small_button("Phone page").clicked() {
-                        self.settings = true;
-                        self.tab = Tab::Phone;
                     }
                 });
             });
