@@ -77,6 +77,40 @@ pub fn version(provider: &str) -> Option<String> {
     text.lines().next().map(|l| l.trim().to_string()).filter(|l| !l.is_empty())
 }
 
+// Asks the CLI itself whether it is logged in, without using any AI quota.
+// Some(true/false) when the CLI answers clearly, None when it does not know.
+pub fn login_status(provider: &str) -> Option<bool> {
+    if provider == "off" {
+        return None;
+    }
+    let mut cmd = Command::new("cmd");
+    if provider == "codex" {
+        cmd.args(["/C", "codex", "login", "status"]);
+    } else {
+        cmd.args(["/C", "claude", "auth", "status"]);
+    }
+    cmd.stdin(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let out = cmd.output().ok()?;
+    let text = format!(
+        "{}{}",
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr)
+    )
+    .to_lowercase();
+    if text.contains("\"loggedin\": true") || text.contains("\"loggedin\":true") || text.contains("logged in using") {
+        return Some(true);
+    }
+    if text.contains("\"loggedin\": false") || text.contains("not logged in") || text.contains("/login") {
+        return Some(false);
+    }
+    if out.status.success() && !text.trim().is_empty() && provider == "codex" {
+        return Some(true);
+    }
+    None
+}
+
 // What the planner script did last, read from refill.log: (ok, plain words).
 pub fn last_run(log: &str) -> Option<(bool, String)> {
     for line in log.lines().rev() {

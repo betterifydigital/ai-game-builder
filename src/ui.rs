@@ -2,7 +2,7 @@
 use crate::config::{self, Config, Game};
 use crate::procs::{self, Lines};
 use crate::tasks::{self, TaskInfo};
-use crate::{logs, planner, scripts, setup, update};
+use crate::{localai, logs, planner, scripts, setup, update};
 use eframe::egui::{self, Color32, RichText};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -16,6 +16,7 @@ const RED: Color32 = Color32::from_rgb(230, 90, 90);
 enum Tab {
     Tasks,
     Log,
+    LocalAi,
     Planner,
     Setup,
 }
@@ -32,6 +33,9 @@ pub struct App {
     check: Arc<Mutex<(bool, Option<Instant>, bool)>>,
     planner: planner::PlannerSettings,
     planner_installed: bool,
+    ai_checks: Arc<Mutex<Option<Vec<localai::Check>>>>,
+    ai_checked_for: String,
+    login_checked_for: String,
     planner_version: Arc<Mutex<Option<String>>>,
     planner_test: Arc<Mutex<(bool, String)>>,
     last_refresh: Instant,
@@ -76,6 +80,9 @@ impl App {
             check,
             planner: planner::load(),
             planner_installed: true,
+            ai_checks: Arc::new(Mutex::new(None)),
+            ai_checked_for: String::new(),
+            login_checked_for: String::new(),
             planner_version: Arc::new(Mutex::new(None)),
             planner_test: Arc::new(Mutex::new((false, String::new()))),
             last_refresh: Instant::now(),
@@ -94,6 +101,10 @@ impl App {
         self.last_refresh = Instant::now();
         if self.tab == Tab::Planner {
             self.planner_installed = planner::is_installed(&self.planner.provider);
+            if self.login_checked_for != self.planner.provider && self.planner_installed && self.planner.provider != "off" {
+                self.login_checked_for = self.planner.provider.clone();
+                self.start_login_check();
+            }
             let ver = self.planner_version.clone();
             let prov = self.planner.provider.clone();
             let installed = self.planner_installed;
@@ -320,6 +331,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.tab, Tab::Tasks, "Tasks");
             ui.selectable_value(&mut self.tab, Tab::Log, "Log");
+            ui.selectable_value(&mut self.tab, Tab::LocalAi, "Task AI");
             ui.selectable_value(&mut self.tab, Tab::Planner, "Planner AI");
             ui.selectable_value(&mut self.tab, Tab::Setup, "Setup");
         });
@@ -376,6 +388,81 @@ impl App {
         });
     }
 
+    // Asks the CLI if it is logged in; if it cannot tell, sends one tiny test prompt.
+    fn start_login_check(&mut self) {
+        if let Ok(mut t) = self.planner_test.lock() {
+            *t = (false, "Testing...".to_string());
+        }
+        let shared = self.planner_test.clone();
+        let prov = self.planner.provider.clone();
+        std::thread::spawn(move || {
+            let result = match planner::login_status(&prov) {
+                Some(true) => (true, "Logged in.".to_string()),
+                Some(false) => (false, "Not logged in. Press 2. Log in.".to_string()),
+                None => planner::test_connection(&prov),
+            };
+            if let Ok(mut t) = shared.lock() {
+                *t = result;
+            }
+        });
+    }
+
+    fn run_ai_checks(&mut self, game: &Game) {
+        self.ai_checked_for = game.path.clone();
+        if let Ok(mut c) = self.ai_checks.lock() {
+            *c = None;
+        }
+        let shared = self.ai_checks.clone();
+        let model = localai::model_for(&game.path);
+        std::thread::spawn(move || {
+            let r = localai::run_checks(&model);
+            if let Ok(mut c) = shared.lock() {
+                *c = Some(r);
+            }
+        });
+    }
+
+    fn tab_local_ai(&mut self, ui: &mut egui::Ui, game: &Game) {
+        let model = localai::model_for(&game.path);
+        if self.ai_checked_for != game.path {
+            self.run_ai_checks(game);
+        }
+        ui.label(RichText::new("The task AI writes the code. It runs on your own computer, free and unlimited.").strong());
+        ui.label(format!("Model used by this game: {model}"));
+        ui.add_space(4.0);
+        let checks = self.ai_checks.lock().ok().and_then(|g| g.clone());
+        match checks {
+            None => {
+                ui.label(RichText::new("Checking...").color(ORANGE));
+            }
+            Some(list) => {
+                for c in list {
+                    ui.horizontal(|ui| {
+                        let (mark, col) = if c.ok { ("\u{2714}", GREEN) } else { ("\u{2716}", ORANGE) };
+                        ui.label(RichText::new(format!("{mark} {}", c.name)).color(col).strong());
+                        ui.label(RichText::new(&c.detail).weak());
+                        if !c.ok {
+                            if let Some(fix) = c.fix {
+                                if ui.small_button("Install").clicked() {
+                                    self.msg = match localai::install(fix, &model) {
+                                        Ok(()) => "An install window opened. Follow it, then press Re-check.".to_string(),
+                                        Err(e) => format!("Could not open the install window: {e}"),
+                                    };
+                                }
+                            }
+                        }
+                    });
+                }
+            }
+        }
+        ui.add_space(6.0);
+        if ui.button("Re-check").clicked() {
+            self.run_ai_checks(game);
+        }
+        ui.add_space(4.0);
+        ui.label(RichText::new("Needs a computer with a good graphics card and 32 GB RAM for this model. Godot is a manual download from godotengine.org.").weak());
+    }
+
     fn test_result(&self) -> Option<(bool, String)> {
         self.planner_test.lock().ok().map(|t| t.clone()).filter(|t| !t.1.is_empty())
     }
@@ -395,6 +482,7 @@ impl App {
             ui.radio_value(&mut self.planner.provider, "off".to_string(), "Off");
         });
         if before != self.planner.provider {
+            self.login_checked_for.clear();
             self.planner_installed = planner::is_installed(&self.planner.provider);
             if let Ok(mut t) = self.planner_test.lock() {
                 *t = (false, String::new());
@@ -550,6 +638,7 @@ impl eframe::App for App {
             match self.tab {
                 Tab::Tasks => self.tab_tasks(ui, &game),
                 Tab::Log => self.tab_log(ui),
+                Tab::LocalAi => self.tab_local_ai(ui, &game),
                 Tab::Planner => self.tab_planner(ui, &game),
                 Tab::Setup => self.tab_setup(ui, &game),
             }

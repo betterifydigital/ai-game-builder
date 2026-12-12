@@ -1,0 +1,121 @@
+// Checks and installers for the local coding AI stack (Git, Python, Ollama, model, Aider, Godot).
+use crate::config::home_dir;
+use std::process::{Command, Stdio};
+
+#[cfg(windows)]
+use std::os::windows::process::CommandExt;
+
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+pub const DEFAULT_MODEL: &str = "qwen3-coder:30b";
+
+#[derive(Clone)]
+pub struct Check {
+    pub name: &'static str,
+    pub ok: bool,
+    pub detail: String,
+    pub fix: Option<Fix>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub enum Fix {
+    Git,
+    Python,
+    Ollama,
+    Model,
+    Aider,
+}
+
+fn run(args: &[&str]) -> Option<String> {
+    let mut cmd = Command::new("cmd");
+    cmd.arg("/C").args(args).stdin(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let out = cmd.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    Some(String::from_utf8_lossy(&out.stdout).to_string())
+}
+
+fn first_line(t: &str) -> String {
+    t.lines().next().unwrap_or("").trim().to_string()
+}
+
+// The model a game's loop.ps1 uses (looks for ollama_chat/<model>), else the default.
+pub fn model_for(project: &str) -> String {
+    let text = std::fs::read_to_string(format!("{project}\\loop.ps1")).unwrap_or_default();
+    parse_model(&text).unwrap_or_else(|| DEFAULT_MODEL.to_string())
+}
+
+fn parse_model(text: &str) -> Option<String> {
+    let key = "ollama_chat/";
+    let i = text.find(key)? + key.len();
+    let m: String = text[i..]
+        .chars()
+        .take_while(|c| c.is_alphanumeric() || matches!(c, ':' | '.' | '-' | '_'))
+        .collect();
+    if m.is_empty() { None } else { Some(m) }
+}
+
+pub fn run_checks(model: &str) -> Vec<Check> {
+    let mut v = Vec::new();
+    let git = run(&["git", "--version"]);
+    v.push(Check { name: "Git", ok: git.is_some(), detail: git.map(|t| first_line(&t)).unwrap_or("not found".into()), fix: Some(Fix::Git) });
+    let py = run(&["python", "--version"]);
+    v.push(Check { name: "Python", ok: py.is_some(), detail: py.map(|t| first_line(&t)).unwrap_or("not found".into()), fix: Some(Fix::Python) });
+    let ol = run(&["ollama", "--version"]);
+    let ol_ok = ol.is_some();
+    v.push(Check { name: "Ollama installed", ok: ol_ok, detail: ol.map(|t| first_line(&t)).unwrap_or("not found".into()), fix: Some(Fix::Ollama) });
+    let list = if ol_ok { run(&["ollama", "list"]) } else { None };
+    v.push(Check {
+        name: "Ollama running",
+        ok: list.is_some(),
+        detail: if list.is_some() { "answering".into() } else if ol_ok { "not answering: open the Ollama app".into() } else { "install Ollama first".into() },
+        fix: None,
+    });
+    let has_model = list.as_ref().map(|l| l.to_lowercase().contains(&model.to_lowercase())).unwrap_or(false);
+    v.push(Check {
+        name: "Model",
+        ok: has_model,
+        detail: if has_model { model.to_string() } else { format!("{model} not downloaded (about 18 GB)") },
+        fix: if list.is_some() { Some(Fix::Model) } else { None },
+    });
+    let ai = run(&["aider", "--version"]);
+    v.push(Check { name: "Aider", ok: ai.is_some(), detail: ai.map(|t| first_line(&t)).unwrap_or("not found".into()), fix: Some(Fix::Aider) });
+    let gd = run(&["godot", "--version"]);
+    v.push(Check { name: "Godot", ok: gd.is_some(), detail: gd.map(|t| first_line(&t)).unwrap_or("not on PATH (put godot.exe folder on PATH)".into()), fix: None });
+    v
+}
+
+fn run_visible(script: &str) -> Result<(), String> {
+    let file = home_dir().join("_localai_task.ps1");
+    std::fs::write(&file, script).map_err(|e| e.to_string())?;
+    Command::new("cmd")
+        .args(["/C", "start", "", "powershell.exe", "-NoExit", "-ExecutionPolicy", "Bypass", "-File"])
+        .arg(&file)
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
+pub fn install(fix: Fix, model: &str) -> Result<(), String> {
+    let s = match fix {
+        Fix::Git => "winget install --id Git.Git -e\r\nWrite-Host 'Done. Close this window and press Re-check.'\r\n".to_string(),
+        Fix::Python => "winget install --id Python.Python.3.12 -e\r\nWrite-Host 'Done. Close this window, restart the app, press Re-check.'\r\n".to_string(),
+        Fix::Ollama => "winget install --id Ollama.Ollama -e\r\nWrite-Host 'Done. Open the Ollama app once, close this window, press Re-check.'\r\n".to_string(),
+        Fix::Model => format!("Write-Host 'Downloading {model}, this is large and can take a while...'\r\nollama pull {model}\r\nWrite-Host 'Done. Close this window and press Re-check.'\r\n"),
+        Fix::Aider => "python -m pip install --upgrade aider-chat\r\nWrite-Host 'Done. Close this window, restart the app, press Re-check.'\r\n".to_string(),
+    };
+    run_visible(&s)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_model;
+    #[test]
+    fn finds_model_in_loop_script() {
+        let t = "aider --model ollama_chat/qwen3-coder:30b --yes";
+        assert_eq!(parse_model(t).as_deref(), Some("qwen3-coder:30b"));
+        assert!(parse_model("nothing").is_none());
+    }
+}
