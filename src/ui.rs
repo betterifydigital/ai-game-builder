@@ -77,6 +77,7 @@ pub struct App {
     tab: Tab,
     new_task: String,
     msg: String,
+    msg_seen: (String, Instant),
     show_add: bool,
     add_name: String,
     add_path: String,
@@ -150,6 +151,7 @@ impl App {
             tab: Tab::Tasks,
             new_task: String::new(),
             msg: String::new(),
+            msg_seen: (String::new(), Instant::now()),
             show_add: false,
             add_name: String::new(),
             add_path: String::new(),
@@ -375,7 +377,16 @@ impl App {
     }
 
     fn msg_bar(&mut self, ui: &mut egui::Ui) {
+        // A message goes away by itself after 30 seconds.
+        if self.msg != self.msg_seen.0 {
+            self.msg_seen = (self.msg.clone(), Instant::now());
+        }
         if !self.msg.is_empty() {
+            if self.msg_seen.1.elapsed() >= Duration::from_secs(30) {
+                self.msg.clear();
+                return;
+            }
+            ui.ctx().request_repaint_after(Duration::from_secs(1));
             ui.add_space(4.0);
             egui::Frame::group(ui.style()).fill(Color32::from_rgb(52, 40, 20)).show(ui, |ui| {
                 ui.set_width(ui.available_width());
