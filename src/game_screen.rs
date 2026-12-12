@@ -115,16 +115,16 @@ impl App {
                 if theme::secondary_button(ui, "Open folder").clicked() {
                     procs::open_folder(&game.path);
                 }
+                // One button: Start when stopped, Stop after task while running.
                 if stopping {
                     theme::danger_button(ui, "Stopping...", false);
-                } else if theme::danger_button(ui, "Stop after task", loop_on).clicked() {
-                    self.msg = match procs::request_stop(&game.path) {
-                        Ok(()) => "Stop requested. This task will finish, then no new task starts.".to_string(),
-                        Err(e) => format!("Could not stop: {e}"),
-                    };
-                }
-                if loop_on {
-                    ui.add_enabled(false, egui::Button::new("Start").min_size(egui::vec2(96.0, 40.0)));
+                } else if loop_on {
+                    if theme::danger_button(ui, "Stop after task", true).clicked() {
+                        self.msg = match procs::request_stop(&game.path) {
+                            Ok(()) => "Stop requested. This task will finish, then no new task starts.".to_string(),
+                            Err(e) => format!("Could not stop: {e}"),
+                        };
+                    }
                 } else if theme::primary_button(ui, "Start").clicked() {
                     self.start_game(game);
                 }

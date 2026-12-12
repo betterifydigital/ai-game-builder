@@ -247,7 +247,8 @@ fn handle(
                 .map(|g| {
                     json!({"name": g.name, "loop": procs::is_running(&snapshot, "loop.ps1", &g.path),
                            "planner": procs::is_running(&snapshot, "refill.ps1", &g.path),
-                           "idle": g.path == game.path && idle})
+                           "idle": g.path == game.path && idle,
+                           "stopping": procs::stop_file_exists(&g.path)})
                 })
                 .collect();
             let perf = {

@@ -18,7 +18,7 @@ button.stop{background:transparent;color:var(--bad);border-color:var(--badbd)}
 .tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
 .tile{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px 12px}.tile span{display:block;font-size:12px;color:var(--sec)}.tile b{display:block;font-size:24px;font-weight:600;margin-top:2px}
 .tiles.four{grid-template-columns:repeat(2,1fr)}
-.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.btns{display:grid;grid-template-columns:1fr;gap:8px;margin:10px 0}.btns button{min-height:48px;font-size:16px}
 .card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:4px 14px}
 .t{padding:12px 0;border-bottom:1px solid var(--bd);font-size:14px;word-break:break-word}.t:last-child{border:0}
 .t.bad{color:var(--bad)}.t.done{color:var(--sec)}.t .tag{font-size:12px;margin-right:6px}
@@ -57,7 +57,7 @@ nav button.on{color:var(--tx)}nav button.on::after{content:"";position:absolute;
  <select id="game" onchange="load()"></select>
  <div class="status" id="status"></div>
  <div class="tiles" id="tiles"></div>
- <div class="btns"><button class="go" id="bstart" onclick="act('start')">Start</button><button class="stop" id="bstop" onclick="act('stop')">Stop after task</button></div>
+ <div class="btns"><button class="go" id="bmain" onclick="mainAct()">Start</button></div>
  <div id="msg" class="mut"></div>
  <div id="tab"></div>
 </div>
@@ -71,7 +71,7 @@ const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[
 const hm=t=>new Date(t).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
 function setOffline(on){OFF=on;$('offline').classList.toggle('hide',!on);
  if(on&&S){$('offsub').textContent='Showing the last known data from '+hm(LAST)+'. Check that the laptop is on, the app is open and Tailscale is connected.'}
- $('bstart').disabled=on;$('bstop').disabled=on;const nt=$('nt');if(nt)nt.disabled=on}
+ $('bmain').disabled=on;const nt=$('nt');if(nt)nt.disabled=on}
 async function api(p,opt={}){opt.headers={'X-Key':K};let r;try{r=await fetch(p,opt)}catch(e){setOffline(true);throw 0}
  if(r.status==401){$('login').classList.remove('hide');$('app').classList.add('hide');$('nav').classList.add('hide');setOffline(false);throw 0}
  setOffline(false);return r.json()}
@@ -83,7 +83,10 @@ async function load(){const g=$('game');const gi=g.value||0;
  const loopTxt=cur.loop?(cur.idle?'Waiting':'Working on a task'):'Stopped';
  $('status').innerHTML=`<span><i class="dot ${cur.loop?(cur.idle?'warn':'ok'):''}"></i>AI loop <b>${loopTxt}</b></span><span><i class="dot ${cur.planner?'ok':''}"></i>Planner <b>${cur.planner?'On':'Off'}</b></span>`;
  $('tiles').innerHTML=`<div class="tile"><span>Open</span><b>${S.open.length}</b></div><div class="tile"><span>Done</span><b style="color:var(--ok)">${S.done}</b></div><div class="tile"><span>Blocked</span><b style="color:${S.blocked.length?'var(--bad)':'var(--tx)'}">${S.blocked.length}</b></div>`;
- $('bstart').disabled=!!cur.loop;
+ const mb=$('bmain');mb.dataset.a=cur.loop?'stop':'start';
+ if(cur.loop&&cur.stopping){mb.textContent='Stopping...';mb.className='stop';mb.disabled=true}
+ else if(cur.loop){mb.textContent='Stop after task';mb.className='stop';mb.disabled=OFF}
+ else{mb.textContent='Start';mb.className='go';mb.disabled=OFF}
  draw()}
 function draw(){if(!S)return;let h='';
  if(T=='tasks'){h=`<div class="add"><input id="nt" placeholder="New task for the AI"><button class="go" onclick="addTask()">Add task</button></div>`;
@@ -101,6 +104,7 @@ function draw(){if(!S)return;let h='';
   else h+=`<p class="sub">Reading the git history...</p>`}
  if(T=='log')h=`<h2 style="margin-top:6px">Planner</h2><pre>${esc(S.planner_log)}</pre><h2>AI loop</h2><pre>${esc(S.log)}</pre>`;
  const keep=$('nt')?$('nt').value:'';const focus=document.activeElement&&document.activeElement.id=='nt';$('tab').innerHTML=h;if($('nt')){$('nt').value=keep;$('nt').disabled=OFF;if(focus)$('nt').focus()}}
+function mainAct(){act($('bmain').dataset.a||'start')}
 async function act(a){try{const r=await api('/api/'+a+'?game='+$('game').value,{method:'POST'});$('msg').textContent=r.msg||'';setTimeout(()=>{$('msg').textContent=''},30000);setTimeout(load,1500)}catch(e){}}
 async function addTask(){const el=$('nt');if(!el.value.trim())return;try{const r=await api('/api/add?game='+$('game').value,{method:'POST',body:el.value});el.value='';$('msg').textContent=r.msg||'';setTimeout(()=>{$('msg').textContent=''},30000);load()}catch(e){}}
 document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{T=b.dataset.t;document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x==b));draw();scrollTo(0,0)});
