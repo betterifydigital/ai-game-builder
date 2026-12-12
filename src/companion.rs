@@ -70,7 +70,18 @@ pub fn start(lines: procs::Lines, live: Arc<Mutex<Option<metrics::Sample>>>) -> 
     let key = load_key();
     let ts = tailscale_ip();
     let bind = ts.clone().unwrap_or_else(|| "0.0.0.0".to_string());
-    let listener = match TcpListener::bind((bind.as_str(), PORT)) {
+    // After an auto update the old app may still hold the port for a moment: retry for 30 s.
+    let mut tries = 0;
+    let first = loop {
+        match TcpListener::bind((bind.as_str(), PORT)) {
+            Err(e) if tries < 30 && e.raw_os_error() == Some(10048) => {
+                tries += 1;
+                std::thread::sleep(std::time::Duration::from_secs(1));
+            }
+            other => break other,
+        }
+    };
+    let listener = match first {
         Ok(l) => l,
         Err(e) => return Info { key, bind, error: Some(format!("Could not open port {PORT}: {e}")) },
     };
