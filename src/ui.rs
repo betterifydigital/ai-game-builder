@@ -28,6 +28,8 @@ pub struct App {
     log: String,
     planner_log: String,
     latest: Arc<Mutex<Option<u32>>>,
+    // (checking now, when the last check finished, last check failed)
+    check: Arc<Mutex<(bool, Option<Instant>, bool)>>,
     planner: planner::PlannerSettings,
     planner_installed: bool,
     planner_test: Arc<Mutex<(bool, String)>>,
@@ -48,11 +50,17 @@ impl App {
         scripts::install();
         let latest: Arc<Mutex<Option<u32>>> = Arc::new(Mutex::new(None));
         let latest_bg = latest.clone();
+        let check: Arc<Mutex<(bool, Option<Instant>, bool)>> = Arc::new(Mutex::new((true, None, false)));
+        let check_bg = check.clone();
         std::thread::spawn(move || loop {
-            if let Some(v) = update::latest_version() {
+            let found = update::latest_version();
+            if let Some(v) = found {
                 if let Ok(mut g) = latest_bg.lock() {
                     *g = Some(v);
                 }
+            }
+            if let Ok(mut c) = check_bg.lock() {
+                *c = (false, Some(Instant::now()), found.is_none());
             }
             std::thread::sleep(Duration::from_secs(1800));
         });
@@ -64,6 +72,7 @@ impl App {
             log: String::new(),
             planner_log: String::new(),
             latest,
+            check,
             planner: planner::load(),
             planner_installed: true,
             planner_test: Arc::new(Mutex::new((false, String::new()))),
@@ -171,17 +180,36 @@ impl App {
             }
             ui.separator();
             ui.label(RichText::new(format!("Version {}", update::VERSION)).weak());
-            if ui.small_button("Check for updates").clicked() {
+            let checking = self.check.lock().map(|c| c.0).unwrap_or(false);
+            if ui.add_enabled(!checking, egui::Button::new("Check for updates").small()).clicked() {
+                if let Ok(mut c) = self.check.lock() {
+                    c.0 = true;
+                }
                 let latest_now = self.latest.clone();
+                let check = self.check.clone();
                 std::thread::spawn(move || {
-                    if let Some(v) = update::latest_version() {
+                    let found = update::latest_version();
+                    if let Some(v) = found {
                         if let Ok(mut g) = latest_now.lock() {
                             *g = Some(v);
                         }
                     }
+                    if let Ok(mut c) = check.lock() {
+                        *c = (false, Some(Instant::now()), found.is_none());
+                    }
                 });
             }
+            let (checking, when, failed) = self.check.lock().map(|c| *c).unwrap_or((false, None, false));
             let newest = self.latest.lock().ok().and_then(|g| *g);
+            let ago = when.map(|t| {
+                let s = t.elapsed().as_secs();
+                if s < 5 { "just now".to_string() } else if s < 60 { format!("{s} s ago") } else { format!("{} min ago", s / 60) }
+            });
+            if checking {
+                ui.label(RichText::new("Checking GitHub...").color(ORANGE));
+            } else if failed {
+                ui.label(RichText::new("Could not reach GitHub. Check your internet.").color(ORANGE));
+            }
             match newest {
                 Some(v) if v > update::VERSION => {
                     ui.label(RichText::new(format!("Update available: version {v}")).color(ORANGE));
@@ -192,11 +220,16 @@ impl App {
                         }
                     }
                 }
-                Some(_) => {
-                    ui.label(RichText::new("Up to date").weak());
+                Some(v) => {
+                    ui.label(RichText::new(format!("Up to date (newest on GitHub: version {v})")).color(GREEN));
+                    if let Some(a) = ago {
+                        ui.label(RichText::new(format!("Checked {a}. New releases can take 5 min to show.")).weak());
+                    }
                 }
                 None => {
-                    ui.label(RichText::new("Checking for updates...").weak());
+                    if !checking && !failed {
+                        ui.label(RichText::new("Not checked yet").weak());
+                    }
                 }
             }
         });
