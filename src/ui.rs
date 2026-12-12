@@ -485,6 +485,16 @@ impl App {
                 ui.label(RichText::new("Checking...").color(ORANGE));
             }
             Some(list) => {
+                let mut missing: Vec<localai::Fix> = list.iter().filter(|c| !c.ok).filter_map(|c| c.fix).collect();
+                if list.iter().any(|c| c.name == "Model" && !c.ok) && !missing.contains(&localai::Fix::Model) {
+                    missing.push(localai::Fix::Model);
+                }
+                if !missing.is_empty() && ui.button("Install everything missing (one window)").clicked() {
+                    self.msg = match localai::install_all(&missing, &model) {
+                        Ok(()) => "An install window opened. Let it finish, then restart the app and press Re-check.".to_string(),
+                        Err(e) => format!("Could not open the install window: {e}"),
+                    };
+                }
                 for c in list {
                     ui.horizontal(|ui| {
                         let (mark, col) = if c.ok { ("\u{2714}", GREEN) } else { ("\u{2716}", ORANGE) };

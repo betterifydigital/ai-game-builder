@@ -152,6 +152,29 @@ fn run_visible(script: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
+// One visible window that installs everything that is missing, in order, then pulls the model.
+pub fn install_all(missing: &[Fix], model: &str) -> Result<(), String> {
+    let mut s = String::from("$ErrorActionPreference = 'Continue'\r\n");
+    for f in [Fix::Git, Fix::Python, Fix::Ollama, Fix::Aider] {
+        if !missing.contains(&f) {
+            continue;
+        }
+        s.push_str(match f {
+            Fix::Git => "Write-Host '== Git =='; winget install --id Git.Git -e\r\n",
+            Fix::Python => "Write-Host '== Python =='; winget install --id Python.Python.3.12 -e\r\n",
+            Fix::Ollama => "Write-Host '== Ollama =='; winget install --id Ollama.Ollama -e\r\n",
+            _ => "Write-Host '== Aider =='; python -m pip install --upgrade aider-chat\r\n",
+        });
+    }
+    if missing.contains(&Fix::Model) || missing.contains(&Fix::Ollama) {
+        s.push_str(&format!(
+            "Write-Host '== Model {model} (large download) =='\r\n$env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')\r\nStart-Sleep 5\r\nollama pull {model}\r\n"
+        ));
+    }
+    s.push_str("Write-Host 'Finished. Close this window, restart the app and press Re-check.'\r\n");
+    run_visible(&s)
+}
+
 pub fn install(fix: Fix, model: &str) -> Result<(), String> {
     let s = match fix {
         Fix::Git => "winget install --id Git.Git -e\r\nWrite-Host 'Done. Close this window and press Re-check.'\r\n".to_string(),
