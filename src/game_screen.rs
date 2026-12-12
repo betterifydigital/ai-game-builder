@@ -237,6 +237,13 @@ impl App {
                 ui.label(RichText::new("Blocked").strong().color(RED_TEXT));
                 theme::pill(ui, &self.tasks.blocked.len().to_string(), SECONDARY, theme::RAISED);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    if theme::secondary_button(ui, "Retry blocked").clicked() {
+                        self.msg = match tasks::retry_blocked(Path::new(&game.path)) {
+                            Ok((r, p)) => format!("{r} tasks reopened. {p} scene tests parked in parked-tasks.md (TASKS.md was backed up first)."),
+                            Err(e) => format!("Could not retry: {e}"),
+                        };
+                        self.refresh();
+                    }
                     ui.label(RichText::new("Needs your help").size(12.0).color(MUTED));
                 });
             });

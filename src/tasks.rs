@@ -45,6 +45,65 @@ pub fn add(project: &Path, text: &str) -> std::io::Result<()> {
     file.write_all(format!("- [ ] {}\n", clean.trim()).as_bytes())
 }
 
+// Gives blocked tasks another chance. Scene-loading headless tests (they hang) are parked in
+// parked-tasks.md next to the exe instead of being retried; every other blocked task is turned
+// back into an open task with its failure note removed. TASKS.md is backed up first.
+// Returns (retried, parked).
+pub fn retry_blocked(project: &Path) -> Result<(usize, usize), String> {
+    let path = project.join("TASKS.md");
+    let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+    let text = String::from_utf8_lossy(&bytes).to_string();
+    let home = crate::config::home_dir();
+    let dir = home.join("restart-backups");
+    let _ = std::fs::create_dir_all(&dir);
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    std::fs::write(dir.join(format!("TASKS-{stamp}.md")), &bytes).map_err(|e| e.to_string())?;
+    let nl = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let (mut retried, mut parked) = (0, 0);
+    let mut out: Vec<String> = Vec::new();
+    let mut parked_lines: Vec<String> = Vec::new();
+    for line in text.lines() {
+        if let Some(rest) = line.strip_prefix("- [!] ") {
+            if rest.contains("SceneTree test") {
+                parked_lines.push(line.to_string());
+                parked += 1;
+            } else {
+                let clean = match rest.rfind(" (failed:") {
+                    Some(i) => &rest[..i],
+                    None => rest,
+                };
+                out.push(format!("- [ ] {clean}"));
+                retried += 1;
+            }
+        } else {
+            out.push(line.to_string());
+        }
+    }
+    if retried + parked == 0 {
+        return Ok((0, 0));
+    }
+    if !parked_lines.is_empty() {
+        use std::io::Write;
+        let mut f = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(home.join("parked-tasks.md"))
+            .map_err(|e| e.to_string())?;
+        for l in &parked_lines {
+            let _ = writeln!(f, "{l}");
+        }
+    }
+    let mut body = out.join(nl);
+    body.push_str(nl);
+    let tmp = project.join("TASKS.md.tmp");
+    std::fs::write(&tmp, body).map_err(|e| e.to_string())?;
+    std::fs::rename(&tmp, &path).map_err(|e| e.to_string())?;
+    Ok((retried, parked))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
