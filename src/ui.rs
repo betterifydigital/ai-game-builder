@@ -269,7 +269,7 @@ impl App {
                 self.refresh();
             }
             ui.separator();
-            if ui.button("+ Add game").clicked() {
+            if ui.add_sized([ui.available_width(), 36.0], egui::Button::new("+ Add game")).clicked() {
                 self.show_add = !self.show_add;
             }
             if self.show_add {

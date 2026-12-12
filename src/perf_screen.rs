@@ -16,14 +16,17 @@ fn resource_tile(ui: &mut egui::Ui, title: &str, value: &str, frac: f32, caption
         .inner_margin(egui::Margin::same(12))
         .show(ui, |ui| {
             ui.set_width(w);
-            ui.label(RichText::new(title).size(12.0).color(SECONDARY));
-            ui.label(RichText::new(value).size(22.0).strong().color(TEXT));
-            let (rect, _) = ui.allocate_exact_size(egui::vec2(w, 6.0), egui::Sense::hover());
-            ui.painter().rect_filled(rect, 3.0, BORDER);
-            let mut fill = rect;
-            fill.set_width(rect.width() * frac.clamp(0.0, 1.0));
-            ui.painter().rect_filled(fill, 3.0, GREEN);
-            ui.label(RichText::new(caption).size(11.0).color(MUTED));
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.label(RichText::new(title).size(12.0).color(SECONDARY));
+                ui.label(RichText::new(value).size(22.0).strong().color(TEXT));
+                let (rect, _) = ui.allocate_exact_size(egui::vec2(w, 6.0), egui::Sense::hover());
+                ui.painter().rect_filled(rect, 3.0, BORDER);
+                let mut fill = rect;
+                fill.set_width(rect.width() * frac.clamp(0.0, 1.0));
+                ui.painter().rect_filled(fill, 3.0, GREEN);
+                ui.label(RichText::new(caption).size(11.0).color(MUTED));
+            });
         });
 }
 

@@ -134,11 +134,14 @@ pub fn tile(ui: &mut egui::Ui, title: &str, value: &str, caption: &str, color: C
         .inner_margin(Margin::same(12))
         .show(ui, |ui| {
             ui.set_width(width);
-            ui.label(RichText::new(title).size(12.0).color(SECONDARY));
-            ui.label(RichText::new(value).size(24.0).strong().color(color));
-            if !caption.is_empty() {
-                ui.label(RichText::new(caption).size(11.0).color(MUTED));
-            }
+            ui.vertical(|ui| {
+                ui.spacing_mut().item_spacing.y = 4.0;
+                ui.label(RichText::new(title).size(12.0).color(SECONDARY));
+                ui.label(RichText::new(value).size(24.0).strong().color(color));
+                if !caption.is_empty() {
+                    ui.label(RichText::new(caption).size(11.0).color(MUTED));
+                }
+            });
         });
 }
 
