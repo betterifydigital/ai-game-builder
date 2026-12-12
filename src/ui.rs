@@ -401,18 +401,22 @@ impl App {
     }
 
     fn settings_view(&mut self, ui: &mut egui::Ui, game: &Game) {
-        ui.label(RichText::new("Settings").size(22.0).strong());
-        ui.label(RichText::new("These apply to the whole app, not one game.").weak());
+        ui.label(RichText::new("Settings").size(26.0).color(theme::TEXT));
+        ui.label(RichText::new("These apply to the whole app, not one game.").color(theme::SECONDARY));
         self.msg_bar(ui);
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.tab, Tab::LocalAi, "Task AI");
-            ui.selectable_value(&mut self.tab, Tab::Planner, "Planner AI");
-            ui.selectable_value(&mut self.tab, Tab::Agents, "Reviewer & QA");
-            ui.selectable_value(&mut self.tab, Tab::Phone, "Phone");
-            ui.selectable_value(&mut self.tab, Tab::About, "About");
-        });
-        ui.separator();
+        ui.add_space(8.0);
+        if !matches!(self.tab, Tab::LocalAi | Tab::Planner | Tab::Agents | Tab::Phone | Tab::About) {
+            self.tab = Tab::LocalAi;
+        }
+        let items = [
+            (Tab::LocalAi, "Task AI", None),
+            (Tab::Planner, "Planner AI", None),
+            (Tab::Agents, "Reviewer & QA", None),
+            (Tab::Phone, "Phone", None),
+            (Tab::About, "About", None),
+        ];
+        theme::tab_bar(ui, &mut self.tab, &items);
+        ui.add_space(8.0);
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.tab {
             Tab::Planner => self.tab_planner(ui, game),
             Tab::Agents => self.tab_agent_settings(ui, game),
@@ -447,9 +451,23 @@ impl App {
     }
 
     fn tab_log(&mut self, ui: &mut egui::Ui) {
-        egui::ScrollArea::vertical().max_height(430.0).stick_to_bottom(true).show(ui, |ui| {
-            ui.label(RichText::new("AI loop log").strong());
-            ui.add(egui::Label::new(RichText::new(&self.log).monospace()));
+        ui.horizontal(|ui| {
+            theme::section_title(ui, "AI loop log");
+            ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                if theme::secondary_button(ui, "Copy log").clicked() {
+                    self.msg = match procs::copy_to_clipboard(&self.log) {
+                        Ok(()) => "Log copied.".to_string(),
+                        Err(e) => format!("Could not copy: {e}"),
+                    };
+                }
+            });
+        });
+        ui.add_space(6.0);
+        theme::card(ui, theme::SURFACE, theme::BORDER, |ui| {
+            egui::ScrollArea::vertical().max_height(ui.available_height().max(300.0) - 40.0).stick_to_bottom(true).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.add(egui::Label::new(RichText::new(&self.log).monospace().size(12.0).color(theme::TEXT)));
+            });
         });
     }
 
@@ -1000,33 +1018,28 @@ impl App {
 
 fn page_intro(ui: &mut egui::Ui, title: &str, text: &str) {
     ui.add_space(4.0);
-    ui.label(RichText::new(title).size(18.0).strong());
-    ui.label(RichText::new(text).weak());
-    ui.add_space(6.0);
+    ui.label(RichText::new(title).size(18.0).strong().color(theme::TEXT));
+    ui.label(RichText::new(text).color(theme::SECONDARY));
+    ui.add_space(8.0);
 }
 
-// A titled box that fills the width, used to group related controls.
+// A titled card that fills the width, used to group related controls.
 fn section(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
-    ui.label(RichText::new(title).strong().size(14.0));
+    ui.label(RichText::new(title).strong().size(14.0).color(theme::TEXT));
     ui.add_space(2.0);
-    egui::Frame::group(ui.style()).inner_margin(egui::Margin::same(10)).show(ui, |ui| {
-        ui.set_width(ui.available_width());
-        add(ui);
-    });
-    ui.add_space(10.0);
+    theme::card(ui, theme::CARD, theme::BORDER, add);
+    ui.add_space(12.0);
 }
 
 fn status_chip(ui: &mut egui::Ui, text: &str, on: bool, warn: bool) {
-    let col = if warn { ORANGE } else if on { GREEN } else { Color32::GRAY };
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(10.0, 14.0), egui::Sense::hover());
-    ui.painter().circle_filled(rect.center(), 4.5, col);
-    ui.label(RichText::new(text).color(if on || warn { col } else { Color32::LIGHT_GRAY }));
+    let col = if warn { ORANGE } else if on { GREEN } else { theme::OFF };
+    theme::dot(ui, col);
+    ui.label(RichText::new(text).color(if on || warn { col } else { theme::SECONDARY }));
     ui.add_space(8.0);
 }
 
 fn dot(ui: &mut egui::Ui, ok: bool) {
-    let (rect, _) = ui.allocate_exact_size(egui::vec2(14.0, 14.0), egui::Sense::hover());
-    ui.painter().circle_filled(rect.center(), 5.5, if ok { GREEN } else { ORANGE });
+    theme::dot(ui, if ok { GREEN } else { ORANGE });
 }
 
 fn gauge(ui: &mut egui::Ui, name: &str, value: f32, max: f32, unit: &str) {
@@ -1038,13 +1051,7 @@ fn gauge(ui: &mut egui::Ui, name: &str, value: f32, max: f32, unit: &str) {
 }
 
 fn stat_card(ui: &mut egui::Ui, title: &str, value: String, color: Color32) {
-    egui::Frame::group(ui.style()).show(ui, |ui| {
-        ui.set_min_width(110.0);
-        ui.vertical(|ui| {
-            ui.label(RichText::new(title).weak().small());
-            ui.label(RichText::new(value).size(22.0).color(color).strong());
-        });
-    });
+    theme::tile(ui, title, &value, "", color, 96.0);
 }
 
 fn short(t: &str) -> String {
@@ -1074,16 +1081,21 @@ impl eframe::App for App {
                 return;
             }
             let Some(game) = self.cfg.games.get(self.sel).cloned() else {
-                ui.heading("Welcome");
-                ui.label("Follow these steps:");
-                ui.label("  1. Open Settings, Task AI, and install what is missing.");
-                ui.label("  2. In Settings, Planner AI, log in (Claude Code or Codex).");
-                ui.label("  3. Press Start. The AI works on its own from there.");
-                ui.add_space(6.0);
-                ui.label(RichText::new("To begin, press + Add game on the left and give it your game folder.").color(ORANGE));
-                if !self.msg.is_empty() {
-                    ui.label(RichText::new(&self.msg).color(ORANGE));
-                }
+                ui.label(RichText::new("Welcome").size(26.0).color(theme::TEXT));
+                ui.label(RichText::new("A local AI keeps working on your game, day and night, for free.").color(theme::SECONDARY));
+                ui.add_space(12.0);
+                theme::card(ui, theme::CARD, theme::BORDER, |ui| {
+                    theme::small_caps(ui, "Three steps");
+                    ui.add_space(4.0);
+                    ui.label(RichText::new("1. Open Settings, Task AI, and install what is missing.").color(theme::TEXT));
+                    ui.label(RichText::new("2. In Settings, Planner AI, log in (Claude Code or Codex).").color(theme::TEXT));
+                    ui.label(RichText::new("3. Press Start. The AI works on its own from there.").color(theme::TEXT));
+                    ui.add_space(10.0);
+                    if theme::primary_button(ui, "Add game").clicked() {
+                        self.show_add = true;
+                    }
+                });
+                self.msg_bar(ui);
                 return;
             };
             self.header(ui, &game);
