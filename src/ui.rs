@@ -32,6 +32,7 @@ pub struct App {
     check: Arc<Mutex<(bool, Option<Instant>, bool)>>,
     planner: planner::PlannerSettings,
     planner_installed: bool,
+    planner_version: Arc<Mutex<Option<String>>>,
     planner_test: Arc<Mutex<(bool, String)>>,
     last_refresh: Instant,
     tab: Tab,
@@ -75,6 +76,7 @@ impl App {
             check,
             planner: planner::load(),
             planner_installed: true,
+            planner_version: Arc::new(Mutex::new(None)),
             planner_test: Arc::new(Mutex::new((false, String::new()))),
             last_refresh: Instant::now(),
             tab: Tab::Tasks,
@@ -92,6 +94,15 @@ impl App {
         self.last_refresh = Instant::now();
         if self.tab == Tab::Planner {
             self.planner_installed = planner::is_installed(&self.planner.provider);
+            let ver = self.planner_version.clone();
+            let prov = self.planner.provider.clone();
+            let installed = self.planner_installed;
+            std::thread::spawn(move || {
+                let v = if installed { planner::version(&prov) } else { None };
+                if let Ok(mut g) = ver.lock() {
+                    *g = v;
+                }
+            });
         }
         if let Some(game) = self.cfg.games.get(self.sel) {
             let dir = Path::new(&game.path);
@@ -365,6 +376,14 @@ impl App {
         });
     }
 
+    fn test_result(&self) -> Option<(bool, String)> {
+        self.planner_test.lock().ok().map(|t| t.clone()).filter(|t| !t.1.is_empty())
+    }
+
+    fn full_planner_log(&self) -> String {
+        logs::tail_file(&config::home_dir().join("refill.log"), 30)
+    }
+
     fn tab_planner(&mut self, ui: &mut egui::Ui, game: &Game) {
         ui.label(RichText::new("Which AI plans new tasks when the task list is empty?").strong());
         ui.label("It only reads your project and writes task lines. It never edits your game.");
@@ -386,12 +405,27 @@ impl App {
         if provider == "off" {
             ui.label("The planner is off. The AI loop only works through tasks you add yourself.");
         } else {
-            let (txt, col) = if self.planner_installed {
-                ("Installed: yes", GREEN)
-            } else {
-                ("Installed: no", ORANGE)
+            let ver = self.planner_version.lock().ok().and_then(|g| g.clone());
+            let (txt, col) = match (self.planner_installed, ver) {
+                (true, Some(v)) => (format!("\u{2714} Installed ({v})"), GREEN),
+                (true, None) => ("\u{2714} Installed (version unknown)".to_string(), GREEN),
+                (false, _) => ("\u{2716} Not installed. Press 1. Install.".to_string(), ORANGE),
             };
             ui.label(RichText::new(txt).color(col));
+            let (login_txt, login_col) = match self.test_result() {
+                Some((true, _)) => ("\u{2714} Logged in (last test passed)".to_string(), GREEN),
+                Some((false, t)) if t != "Testing..." => (format!("\u{2716} Login not confirmed: {t}"), ORANGE),
+                Some(_) => ("... Testing login".to_string(), Color32::GRAY),
+                None => match planner::last_run(&self.full_planner_log()) {
+                    Some((true, _)) => ("\u{2714} Logged in (the planner worked recently)".to_string(), GREEN),
+                    Some((false, t)) => (format!("\u{2716} {t}"), ORANGE),
+                    None => ("? Login not checked yet. Press 3. Test connection.".to_string(), Color32::GRAY),
+                },
+            };
+            ui.label(RichText::new(login_txt).color(login_col));
+            if let Some((ok, t)) = planner::last_run(&self.full_planner_log()) {
+                ui.label(RichText::new(format!("Last planner run: {t}")).color(if ok { GREEN } else { ORANGE }));
+            }
             ui.label("Needs a paid Claude plan (Claude Code) or a ChatGPT plan (Codex).");
             ui.add_space(4.0);
             ui.horizontal(|ui| {

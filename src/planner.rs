@@ -60,6 +60,49 @@ pub fn is_installed(provider: &str) -> bool {
     cmd.status().map(|s| s.success()).unwrap_or(false)
 }
 
+// First line of "<tool> --version", or None when it cannot run.
+pub fn version(provider: &str) -> Option<String> {
+    if provider == "off" {
+        return None;
+    }
+    let mut cmd = Command::new("cmd");
+    cmd.args(["/C", exe_name(provider), "--version"]).stdin(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW);
+    let out = cmd.output().ok()?;
+    if !out.status.success() {
+        return None;
+    }
+    let text = String::from_utf8_lossy(&out.stdout).to_string();
+    text.lines().next().map(|l| l.trim().to_string()).filter(|l| !l.is_empty())
+}
+
+// What the planner script did last, read from refill.log: (ok, plain words).
+pub fn last_run(log: &str) -> Option<(bool, String)> {
+    for line in log.lines().rev() {
+        let low = line.to_lowercase();
+        let when = line.get(..19).unwrap_or("").replace('T', " ");
+        if low.contains(" added ") && low.contains("tasks") {
+            return Some((true, format!("{when}  planner added tasks")));
+        }
+        if low.contains("failed") {
+            let why = if low.contains("authenticate") || low.contains("login") || low.contains("expired") {
+                "not logged in, press Log in"
+            } else {
+                "AI call failed, see Log tab"
+            };
+            return Some((false, format!("{when}  {why}")));
+        }
+        if low.contains("no valid tasks") {
+            return Some((false, format!("{when}  AI answered but no usable tasks")));
+        }
+        if low.contains("asking") {
+            return Some((true, format!("{when}  waiting for the AI to answer")));
+        }
+    }
+    None
+}
+
 // Opens a visible PowerShell window that runs the given script text.
 fn run_visible(script: &str) -> Result<(), String> {
     let file = home_dir().join("_planner_task.ps1");
@@ -161,7 +204,15 @@ pub fn test_connection(provider: &str) -> (bool, String) {
 
 #[cfg(test)]
 mod tests {
-    use super::has_word_ok;
+    use super::{has_word_ok, last_run};
+
+    #[test]
+    fn last_run_reads_log() {
+        let (ok, t) = last_run("2026-12-11T19:31:00 claude failed, code 1 : Failed to authenticate").unwrap();
+        assert!(!ok && t.contains("Log in"));
+        let (ok, _) = last_run("2026-12-11T19:31:00 added 40 tasks").unwrap();
+        assert!(ok);
+    }
 
     #[test]
     fn ok_is_a_whole_word() {
