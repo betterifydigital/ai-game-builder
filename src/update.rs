@@ -7,7 +7,7 @@ use std::process::{Command, Stdio};
 use std::os::windows::process::CommandExt;
 
 // Build number of this exe. Raise it for every release (and in version.txt).
-pub const VERSION: u32 = 11;
+pub const VERSION: u32 = 13;
 
 const BASE: &str = "https://raw.githubusercontent.com/betterifydigital/ai-game-builder/main";
 

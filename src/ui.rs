@@ -35,6 +35,9 @@ pub struct App {
     planner_installed: bool,
     ai_checks: Arc<Mutex<Option<Vec<localai::Check>>>>,
     ai_checked_for: String,
+    restart_after_stop: Vec<String>,
+    confirm_remove: bool,
+    ai_check_time: Instant,
     ai_models: Arc<Mutex<Vec<String>>>,
     ai_model_input: String,
     login_checked_for: String,
@@ -84,6 +87,9 @@ impl App {
             planner_installed: true,
             ai_checks: Arc::new(Mutex::new(None)),
             ai_checked_for: String::new(),
+            restart_after_stop: Vec::new(),
+            confirm_remove: false,
+            ai_check_time: Instant::now(),
             ai_models: Arc::new(Mutex::new(Vec::new())),
             ai_model_input: String::new(),
             login_checked_for: String::new(),
@@ -103,6 +109,21 @@ impl App {
 
     fn refresh(&mut self) {
         self.last_refresh = Instant::now();
+        // Loops that were stopped on purpose (model change) start again by themselves.
+        if !self.restart_after_stop.is_empty() {
+            let lines = self.snapshot();
+            let pending = std::mem::take(&mut self.restart_after_stop);
+            for path in pending {
+                if procs::is_running(&lines, "loop.ps1", &path) {
+                    self.restart_after_stop.push(path);
+                } else {
+                    self.msg = match procs::start_loop(&path) {
+                        Ok(()) => "The AI loop restarted with the new model.".to_string(),
+                        Err(e) => format!("Could not restart the loop: {e}"),
+                    };
+                }
+            }
+        }
         if self.tab == Tab::Planner {
             self.planner_installed = planner::is_installed(&self.planner.provider);
             if self.login_checked_for != self.planner.provider && self.planner_installed && self.planner.provider != "off" {
@@ -136,6 +157,28 @@ impl App {
     }
 
     fn start_game(&mut self, game: &Game) {
+        if !std::path::Path::new(&game.path).is_dir() {
+            self.msg = format!("The folder {} does not exist. Fix the path or remove this game.", game.path);
+            return;
+        }
+        let missing = setup::missing(&game.path);
+        if !missing.is_empty() {
+            self.msg = format!("Cannot start yet: this game is missing {}. Opening the Setup tab.", missing.join(", "));
+            self.tab = Tab::Setup;
+            return;
+        }
+        let model = localai::model_for(&game.path);
+        let problems: Vec<String> = localai::run_checks(&model)
+            .into_iter()
+            .filter(|c| !c.ok && c.name != "Godot")
+            .map(|c| format!("{} ({})", c.name, c.detail))
+            .collect();
+        if !problems.is_empty() {
+            self.msg = format!("Cannot start yet, fix this first: {}. Opening the Task AI tab.", problems.join("; "));
+            self.tab = Tab::LocalAi;
+            self.ai_checked_for.clear();
+            return;
+        }
         let lines = self.snapshot();
         let mut notes = Vec::new();
         if procs::is_running(&lines, "loop.ps1", &game.path) {
@@ -192,6 +235,10 @@ impl App {
                     let path = self.add_path.trim().to_string();
                     if name.is_empty() || path.is_empty() {
                         self.msg = "Fill in a name and a folder".to_string();
+                    } else if !std::path::Path::new(&path).is_dir() {
+                        self.msg = "That folder does not exist. Create it first or check the spelling.".to_string();
+                    } else if self.cfg.games.iter().any(|g| g.path.eq_ignore_ascii_case(&path)) {
+                        self.msg = "That folder is already in the list.".to_string();
                     } else {
                         self.cfg.games.push(Game { name, path });
                         config::save(&self.cfg);
@@ -436,6 +483,14 @@ impl App {
         if self.ai_checked_for != game.path {
             self.run_ai_checks(game);
         }
+        // Re-check by itself every 8 seconds while something is missing (after an install window).
+        let any_missing = self.ai_checks.lock().ok().and_then(|g| g.clone()).map(|l| l.iter().any(|c| !c.ok)).unwrap_or(false);
+        if any_missing && self.ai_check_time.elapsed() > Duration::from_secs(8) {
+            self.ai_check_time = Instant::now();
+            let keep = self.ai_model_input.clone();
+            self.run_ai_checks(game);
+            self.ai_model_input = keep;
+        }
         ui.label(RichText::new("The task AI writes the code. It runs on your own computer, free and unlimited.").strong());
         ui.label(format!("Model used by this game: {model}"));
         ui.add_space(2.0);
@@ -471,7 +526,18 @@ impl App {
             }
             if chosen != model && ui.button("Use this model").clicked() {
                 self.msg = match localai::set_model(&game.path, &chosen) {
-                    Ok(()) => format!("Model set to {chosen}. Press Stop, wait until it stops, then Start to use it."),
+                    Ok(()) => {
+                        let lines = self.snapshot();
+                        if procs::is_running(&lines, "loop.ps1", &game.path) {
+                            let _ = procs::request_stop(&game.path);
+                            if !self.restart_after_stop.contains(&game.path) {
+                                self.restart_after_stop.push(game.path.clone());
+                            }
+                            format!("Model set to {chosen}. The loop finishes its current task, then restarts by itself with the new model.")
+                        } else {
+                            format!("Model set to {chosen}. It is used the next time you press Start.")
+                        }
+                    }
                     Err(e) => e,
                 };
                 self.run_ai_checks(game);
@@ -663,11 +729,24 @@ impl App {
         ui.label("  2. Edit HANDOFF.md so the rules match this game.");
         ui.label("  3. Make a first git commit of a project that runs cleanly.");
         ui.add_space(8.0);
-        if ui.button("Remove this game from the list (files stay)").clicked() {
-            self.cfg.games.remove(self.sel);
-            config::save(&self.cfg);
-            self.sel = 0;
-            self.refresh();
+        if !self.confirm_remove {
+            if ui.button("Remove this game from the list (files stay)").clicked() {
+                self.confirm_remove = true;
+            }
+        } else {
+            ui.label(RichText::new("Remove this game from the list? Your files are not deleted.").color(ORANGE));
+            ui.horizontal(|ui| {
+                if ui.button("Yes, remove").clicked() {
+                    self.cfg.games.remove(self.sel);
+                    config::save(&self.cfg);
+                    self.sel = 0;
+                    self.confirm_remove = false;
+                    self.refresh();
+                }
+                if ui.button("Cancel").clicked() {
+                    self.confirm_remove = false;
+                }
+            });
         }
     }
 }
@@ -690,7 +769,16 @@ impl eframe::App for App {
         self.side_panel(root);
         egui::CentralPanel::default().show(root, |ui| {
             let Some(game) = self.cfg.games.get(self.sel).cloned() else {
-                ui.label("No game yet. Use + Add game on the left.");
+                ui.heading("Welcome");
+                ui.label("Follow these steps:");
+                ui.label("  1. Open the Task AI tab after adding a game and install what is missing.");
+                ui.label("  2. Open the Planner AI tab and log in (Claude Code or Codex).");
+                ui.label("  3. Press Start. The AI works on its own from there.");
+                ui.add_space(6.0);
+                ui.label(RichText::new("To begin, press + Add game on the left and give it your game folder.").color(ORANGE));
+                if !self.msg.is_empty() {
+                    ui.label(RichText::new(&self.msg).color(ORANGE));
+                }
                 return;
             };
             self.header(ui, &game);
