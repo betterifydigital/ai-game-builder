@@ -964,8 +964,10 @@ impl App {
             ui.add(egui::TextEdit::singleline(&mut url.clone()).desired_width(f32::INFINITY));
             ui.horizontal(|ui| {
                 if ui.button("Copy link").clicked() {
-                    ui.ctx().copy_text(url.clone());
-                    self.msg = "Link copied. Send it to yourself, for example by WhatsApp.".to_string();
+                    self.msg = match procs::copy_to_clipboard(&url) {
+                        Ok(()) => "Link copied. Paste it into WhatsApp to yourself, then open it on your phone.".to_string(),
+                        Err(e) => format!("Could not copy: {e}. Select the link text and press Ctrl+C."),
+                    };
                 }
                 if ui.button("Open here to test").clicked() {
                     procs::open_url(&local);

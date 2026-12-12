@@ -167,3 +167,18 @@ pub fn open_url(url: &str) {
     cmd.creation_flags(0x0800_0000);
     let _ = cmd.spawn();
 }
+
+// Puts text on the Windows clipboard using the built-in clip.exe (egui's own clipboard is not built in).
+pub fn copy_to_clipboard(text: &str) -> Result<(), String> {
+    use std::io::Write;
+    let mut cmd = Command::new("clip.exe");
+    cmd.stdin(Stdio::piped()).stdout(Stdio::null()).stderr(Stdio::null());
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
+    let mut child = cmd.spawn().map_err(|e| e.to_string())?;
+    if let Some(mut stdin) = child.stdin.take() {
+        stdin.write_all(text.as_bytes()).map_err(|e| e.to_string())?;
+    }
+    child.wait().map_err(|e| e.to_string())?;
+    Ok(())
+}
