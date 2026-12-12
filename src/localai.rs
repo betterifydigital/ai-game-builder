@@ -57,12 +57,19 @@ fn parse_model(text: &str) -> Option<String> {
     if m.is_empty() { None } else { Some(m) }
 }
 
-pub const SUGGESTED: [&str; 5] = [
-    "qwen3-coder:30b",
-    "qwen2.5-coder:32b",
-    "qwen2.5-coder:14b",
-    "qwen2.5-coder:7b",
-    "deepseek-coder-v2:16b",
+pub const SUGGESTED: [(&str, &str); 12] = [
+    ("qwen3-coder:30b", "best quality, 19 GB"),
+    ("qwen2.5-coder:32b", "strong, 20 GB"),
+    ("devstral:24b", "agent coding, 14 GB"),
+    ("gpt-oss:20b", "general, 14 GB"),
+    ("codestral:22b", "code, 13 GB"),
+    ("qwen2.5-coder:14b", "balanced, 9 GB"),
+    ("deepseek-coder-v2:16b", "code, 9 GB"),
+    ("qwen3:14b", "general, 9 GB"),
+    ("qwen2.5-coder:7b", "fast, 4.7 GB"),
+    ("qwen3:8b", "fast general, 5 GB"),
+    ("llama3.1:8b", "fast general, 4.9 GB"),
+    ("qwen2.5-coder:3b", "tiny and quick, 1.9 GB"),
 ];
 
 // Names of the models Ollama has downloaded (first column of `ollama list`).

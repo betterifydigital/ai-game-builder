@@ -504,9 +504,9 @@ impl App {
                     for m in &installed {
                         ui.selectable_value(&mut self.ai_model_input, m.clone(), format!("{m}  (downloaded)"));
                     }
-                    for m in localai::SUGGESTED {
+                    for (m, note) in localai::SUGGESTED {
                         if !installed.iter().any(|i| i == m) {
-                            ui.selectable_value(&mut self.ai_model_input, m.to_string(), format!("{m}  (not downloaded)"));
+                            ui.selectable_value(&mut self.ai_model_input, m.to_string(), format!("{m}  ({note})"));
                         }
                     }
                 });
@@ -543,6 +543,9 @@ impl App {
                 self.run_ai_checks(game);
             }
         });
+        if ui.small_button("Browse all models on ollama.com").clicked() {
+            procs::open_url("https://ollama.com/search?c=tools");
+        }
         ui.label(RichText::new("Bigger models write better code but are slower. A 6 GB graphics card runs 7B to 14B models fastest.").weak());
         ui.add_space(4.0);
         let checks = self.ai_checks.lock().ok().and_then(|g| g.clone());
@@ -563,7 +566,7 @@ impl App {
                 }
                 for c in list {
                     ui.horizontal(|ui| {
-                        let (mark, col) = if c.ok { ("\u{2714}", GREEN) } else { ("\u{2716}", ORANGE) };
+                        let (mark, col) = if c.ok { ("OK", GREEN) } else { ("X ", ORANGE) };
                         ui.label(RichText::new(format!("{mark} {}", c.name)).color(col).strong());
                         ui.label(RichText::new(&c.detail).weak());
                         if !c.ok {
@@ -620,18 +623,18 @@ impl App {
         } else {
             let ver = self.planner_version.lock().ok().and_then(|g| g.clone());
             let (txt, col) = match (self.planner_installed, ver) {
-                (true, Some(v)) => (format!("\u{2714} Installed ({v})"), GREEN),
-                (true, None) => ("\u{2714} Installed (version unknown)".to_string(), GREEN),
-                (false, _) => ("\u{2716} Not installed. Press 1. Install.".to_string(), ORANGE),
+                (true, Some(v)) => (format!("OK Installed ({v})"), GREEN),
+                (true, None) => ("OK Installed (version unknown)".to_string(), GREEN),
+                (false, _) => ("X  Not installed. Press 1. Install.".to_string(), ORANGE),
             };
             ui.label(RichText::new(txt).color(col));
             let (login_txt, login_col) = match self.test_result() {
-                Some((true, _)) => ("\u{2714} Logged in (last test passed)".to_string(), GREEN),
-                Some((false, t)) if t != "Testing..." => (format!("\u{2716} Login not confirmed: {t}"), ORANGE),
-                Some(_) => ("... Testing login".to_string(), Color32::GRAY),
+                Some((true, _)) => ("OK Logged in (last test passed)".to_string(), GREEN),
+                Some((false, t)) if t != "Testing..." => (format!("X  Login not confirmed: {t}"), ORANGE),
+                Some(_) => ("Testing login...".to_string(), Color32::GRAY),
                 None => match planner::last_run(&self.full_planner_log()) {
-                    Some((true, _)) => ("\u{2714} Logged in (the planner worked recently)".to_string(), GREEN),
-                    Some((false, t)) => (format!("\u{2716} {t}"), ORANGE),
+                    Some((true, _)) => ("OK Logged in (the planner worked recently)".to_string(), GREEN),
+                    Some((false, t)) => (format!("X  {t}"), ORANGE),
                     None => ("? Login not checked yet. Press 3. Test connection.".to_string(), Color32::GRAY),
                 },
             };

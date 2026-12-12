@@ -158,3 +158,12 @@ mod tests {
         assert!(!is_running(&lines, "panel.py", r"C:\Games\ViaNera"));
     }
 }
+
+// Opens a web page in the default browser.
+pub fn open_url(url: &str) {
+    let mut cmd = Command::new("cmd");
+    cmd.args(["/C", "start", "", url]);
+    #[cfg(windows)]
+    cmd.creation_flags(0x0800_0000);
+    let _ = cmd.spawn();
+}
