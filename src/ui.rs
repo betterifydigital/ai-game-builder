@@ -107,7 +107,18 @@ impl App {
             if let Ok(mut c) = check_bg.lock() {
                 *c = (false, Some(Instant::now()), found.is_none());
             }
-            std::thread::sleep(Duration::from_secs(1800));
+            // Auto update: the loop and planner run as separate programs, so replacing and
+            // restarting this app never interrupts a running task. Opt out by creating a file
+            // named no-auto-update.txt next to the exe.
+            if let Some(v) = found {
+                if v > update::VERSION && !config::home_dir().join("no-auto-update.txt").exists() {
+                    std::thread::sleep(Duration::from_secs(90));
+                    if update::download_and_swap().is_ok() {
+                        std::process::exit(0);
+                    }
+                }
+            }
+            std::thread::sleep(Duration::from_secs(600));
         });
         let mut app = App {
             cfg: config::load(),
