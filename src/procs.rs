@@ -40,6 +40,41 @@ pub fn spawn_poller(shared: Lines) {
     });
 }
 
+// Watchdog: a Godot test started by the loop that runs far too long is stuck (a hung test
+// blocks the loop for hours). Stop only godot processes that belong to a loop.ps1 tree and
+// are older than 10 minutes. The loop then sees a failed check and carries on.
+const WATCHDOG_SCRIPT: &str = r#"
+$all = Get-CimInstance Win32_Process
+$roots = @($all | Where-Object { $_.CommandLine -match 'loop\.ps1' } | ForEach-Object { $_.ProcessId })
+if ($roots.Count -gt 0) {
+  $set = @{}; foreach ($r in $roots) { $set[[int]$r] = $true }
+  $changed = $true
+  while ($changed) {
+    $changed = $false
+    foreach ($p in $all) { if ($set.ContainsKey([int]$p.ParentProcessId) -and -not $set.ContainsKey([int]$p.ProcessId)) { $set[[int]$p.ProcessId] = $true; $changed = $true } }
+  }
+  foreach ($p in $all) {
+    if ($set.ContainsKey([int]$p.ProcessId) -and $p.Name -match '^godot' -and $p.CreationDate -lt (Get-Date).AddMinutes(-10)) {
+      Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+    }
+  }
+}
+"#;
+
+pub fn spawn_watchdog() {
+    std::thread::spawn(|| loop {
+        std::thread::sleep(Duration::from_secs(60));
+        let mut cmd = Command::new("powershell.exe");
+        cmd.args(["-NoProfile", "-NonInteractive", "-Command", WATCHDOG_SCRIPT])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null());
+        #[cfg(windows)]
+        cmd.creation_flags(CREATE_NO_WINDOW);
+        let _ = cmd.status();
+    });
+}
+
 pub fn is_running(lines: &[String], script: &str, path: &str) -> bool {
     let want = path.to_lowercase().replace('/', "\\");
     let want = want.trim_end_matches('\\').to_string();
