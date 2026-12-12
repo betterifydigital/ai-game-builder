@@ -18,7 +18,7 @@ pub fn home_dir() -> PathBuf {
     std::env::current_exe()
         .ok()
         .and_then(|p| p.parent().map(|d| d.to_path_buf()))
-        .unwrap_or_else(|| PathBuf::from(r"C:\Games\LocalAI"))
+        .unwrap_or_else(|| PathBuf::from("."))
 }
 
 fn config_path() -> PathBuf {
@@ -31,12 +31,7 @@ pub fn load() -> Config {
             return cfg;
         }
     }
-    let cfg = Config {
-        games: vec![Game {
-            name: "Via Nera".to_string(),
-            path: r"C:\Games\ViaNera".to_string(),
-        }],
-    };
+    let cfg = Config::default();
     save(&cfg);
     cfg
 }

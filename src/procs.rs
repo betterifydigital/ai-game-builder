@@ -96,6 +96,28 @@ pub fn start_planner(path: &str) -> Result<(), String> {
     background(&mut cmd)
 }
 
+// Stops every running refill.ps1 (not this helper) and starts the planner again.
+pub fn restart_planner(path: &str) {
+    let path = path.to_string();
+    std::thread::spawn(move || {
+        let mut kill = Command::new("powershell.exe");
+        kill.args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'refill\\.ps1' -and $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force }",
+        ])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null());
+        #[cfg(windows)]
+        kill.creation_flags(CREATE_NO_WINDOW);
+        let _ = kill.status();
+        std::thread::sleep(Duration::from_secs(2));
+        let _ = start_planner(&path);
+    });
+}
+
 pub fn start_panel(path: &str) -> Result<(), String> {
     let home = crate::config::home_dir();
     if !home.join("panel.py").exists() {

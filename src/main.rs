@@ -3,7 +3,9 @@
 
 mod config;
 mod logs;
+mod planner;
 mod procs;
+mod scripts;
 mod setup;
 mod tasks;
 mod ui;

@@ -2,7 +2,7 @@
 use crate::config::{self, Config, Game};
 use crate::procs::{self, Lines};
 use crate::tasks::{self, TaskInfo};
-use crate::{logs, setup, update};
+use crate::{logs, planner, scripts, setup, update};
 use eframe::egui::{self, Color32, RichText};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -16,6 +16,7 @@ const RED: Color32 = Color32::from_rgb(230, 90, 90);
 enum Tab {
     Tasks,
     Log,
+    Planner,
     Setup,
 }
 
@@ -27,6 +28,9 @@ pub struct App {
     log: String,
     planner_log: String,
     latest: Arc<Mutex<Option<u32>>>,
+    planner: planner::PlannerSettings,
+    planner_installed: bool,
+    planner_test: Arc<Mutex<(bool, String)>>,
     last_refresh: Instant,
     tab: Tab,
     new_task: String,
@@ -41,6 +45,7 @@ impl App {
         let lines: Lines = Arc::new(Mutex::new(Vec::new()));
         procs::spawn_poller(lines.clone());
         update::cleanup_old();
+        scripts::install();
         let latest: Arc<Mutex<Option<u32>>> = Arc::new(Mutex::new(None));
         let latest_bg = latest.clone();
         std::thread::spawn(move || loop {
@@ -59,6 +64,9 @@ impl App {
             log: String::new(),
             planner_log: String::new(),
             latest,
+            planner: planner::load(),
+            planner_installed: true,
+            planner_test: Arc::new(Mutex::new((false, String::new()))),
             last_refresh: Instant::now(),
             tab: Tab::Tasks,
             new_task: String::new(),
@@ -73,6 +81,9 @@ impl App {
 
     fn refresh(&mut self) {
         self.last_refresh = Instant::now();
+        if self.tab == Tab::Planner {
+            self.planner_installed = planner::is_installed(&self.planner.provider);
+        }
         if let Some(game) = self.cfg.games.get(self.sel) {
             let dir = Path::new(&game.path);
             self.tasks = tasks::read(dir);
@@ -265,6 +276,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.tab, Tab::Tasks, "Tasks");
             ui.selectable_value(&mut self.tab, Tab::Log, "Log");
+            ui.selectable_value(&mut self.tab, Tab::Planner, "Planner AI");
             ui.selectable_value(&mut self.tab, Tab::Setup, "Setup");
         });
         ui.separator();
@@ -317,6 +329,92 @@ impl App {
             ui.add_space(8.0);
             ui.label(RichText::new("AI loop").strong());
             ui.add(egui::Label::new(RichText::new(&self.log).monospace()));
+        });
+    }
+
+    fn tab_planner(&mut self, ui: &mut egui::Ui, game: &Game) {
+        ui.label(RichText::new("Which AI plans new tasks when the task list is empty?").strong());
+        ui.label("It only reads your project and writes task lines. It never edits your game.");
+        ui.add_space(4.0);
+        let before = self.planner.provider.clone();
+        ui.horizontal(|ui| {
+            ui.radio_value(&mut self.planner.provider, "claude".to_string(), "Claude Code");
+            ui.radio_value(&mut self.planner.provider, "codex".to_string(), "Codex (ChatGPT)");
+            ui.radio_value(&mut self.planner.provider, "off".to_string(), "Off");
+        });
+        if before != self.planner.provider {
+            self.planner_installed = planner::is_installed(&self.planner.provider);
+            if let Ok(mut t) = self.planner_test.lock() {
+                *t = (false, String::new());
+            }
+        }
+        ui.add_space(6.0);
+        let provider = self.planner.provider.clone();
+        if provider == "off" {
+            ui.label("The planner is off. The AI loop only works through tasks you add yourself.");
+        } else {
+            let (txt, col) = if self.planner_installed {
+                ("Installed: yes", GREEN)
+            } else {
+                ("Installed: no", ORANGE)
+            };
+            ui.label(RichText::new(txt).color(col));
+            ui.label("Needs a paid Claude plan (Claude Code) or a ChatGPT plan (Codex).");
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if ui.button("1. Install").clicked() {
+                    self.msg = match planner::open_install(&provider) {
+                        Ok(()) => "An install window opened. Follow it, then press Log in.".to_string(),
+                        Err(e) => format!("Could not open the install window: {e}"),
+                    };
+                }
+                if ui.button("2. Log in").clicked() {
+                    self.msg = match planner::open_login(&provider) {
+                        Ok(()) => "A login window opened. Finish the login, then press Test connection.".to_string(),
+                        Err(e) => format!("Could not open the login window: {e}"),
+                    };
+                }
+                let busy = self.planner_test.lock().map(|t| t.1 == "Testing...").unwrap_or(false);
+                if ui.add_enabled(!busy, egui::Button::new("3. Test connection")).clicked() {
+                    if let Ok(mut t) = self.planner_test.lock() {
+                        *t = (false, "Testing...".to_string());
+                    }
+                    let shared = self.planner_test.clone();
+                    let prov = provider.clone();
+                    std::thread::spawn(move || {
+                        let result = planner::test_connection(&prov);
+                        if let Ok(mut t) = shared.lock() {
+                            *t = result;
+                        }
+                    });
+                }
+            });
+            let (ok, text) = self.planner_test.lock().map(|t| t.clone()).unwrap_or((false, String::new()));
+            if !text.is_empty() {
+                let col = if ok { GREEN } else if text == "Testing..." { Color32::GRAY } else { ORANGE };
+                ui.label(RichText::new(text).color(col));
+            }
+        }
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label("Tasks per request");
+            ui.add(egui::DragValue::new(&mut self.planner.batch).range(10..=100));
+            ui.label("Max requests per day");
+            ui.add(egui::DragValue::new(&mut self.planner.max_per_day).range(1..=30));
+        });
+        ui.add_space(4.0);
+        ui.horizontal(|ui| {
+            if ui.button("Save").clicked() {
+                self.msg = match planner::save(&self.planner) {
+                    Ok(()) => "Saved. The planner reads it on its next round.".to_string(),
+                    Err(e) => format!("Could not save: {e}"),
+                };
+            }
+            if ui.button("Restart planner").clicked() {
+                let _ = planner::save(&self.planner);
+                procs::restart_planner(&game.path);
+                self.msg = "Planner restarting...".to_string();
+            }
         });
     }
 
@@ -385,6 +483,7 @@ impl eframe::App for App {
             match self.tab {
                 Tab::Tasks => self.tab_tasks(ui, &game),
                 Tab::Log => self.tab_log(ui),
+                Tab::Planner => self.tab_planner(ui, &game),
                 Tab::Setup => self.tab_setup(ui, &game),
             }
         });
