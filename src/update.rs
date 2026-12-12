@@ -7,11 +7,11 @@ use std::process::{Command, Stdio};
 use std::os::windows::process::CommandExt;
 
 // Build number of this exe. Raise it for every release (and in version.txt).
-pub const VERSION: u32 = 17;
+pub const VERSION: u32 = 18;
 
 const BASE: &str = "https://raw.githubusercontent.com/betterifydigital/ai-game-builder/main";
 
-fn curl() -> Command {
+pub fn curl() -> Command {
     let mut cmd = Command::new("curl.exe");
     #[cfg(windows)]
     cmd.creation_flags(0x0800_0000);

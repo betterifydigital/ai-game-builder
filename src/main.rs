@@ -1,6 +1,7 @@
 // AI Game Builder: one window to run the local AI loop for several game projects.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod browse;
 mod config;
 mod localai;
 mod logs;

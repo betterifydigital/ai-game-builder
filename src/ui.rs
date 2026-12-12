@@ -2,7 +2,7 @@
 use crate::config::{self, Config, Game};
 use crate::procs::{self, Lines};
 use crate::tasks::{self, TaskInfo};
-use crate::{metrics, stats, localai, logs, planner, scripts, setup, update};
+use crate::{browse, metrics, stats, localai, logs, planner, scripts, setup, update};
 use eframe::egui::{self, Color32, RichText};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -40,6 +40,11 @@ pub struct App {
     confirm_remove: bool,
     perf: Arc<Mutex<Option<stats::Stats>>>,
     perf_for: String,
+    browse_open: bool,
+    browse_query: String,
+    browse_results: Arc<Mutex<Option<Vec<String>>>>,
+    browse_tags: Arc<Mutex<Option<(String, Vec<String>)>>>,
+    browse_busy: Arc<Mutex<bool>>,
     live: Arc<Mutex<Option<metrics::Sample>>>,
     perf_time: Instant,
     ai_check_time: Instant,
@@ -98,6 +103,11 @@ impl App {
             confirm_remove: false,
             perf: Arc::new(Mutex::new(None)),
             perf_for: String::new(),
+            browse_open: false,
+            browse_query: String::new(),
+            browse_results: Arc::new(Mutex::new(None)),
+            browse_tags: Arc::new(Mutex::new(None)),
+            browse_busy: Arc::new(Mutex::new(false)),
             live,
             perf_time: Instant::now(),
             ai_check_time: Instant::now(),
@@ -555,8 +565,14 @@ impl App {
                 self.run_ai_checks(game);
             }
         });
-        if ui.small_button("Browse all models on ollama.com").clicked() {
-            procs::open_url("https://ollama.com/search?c=tools");
+        if ui.small_button(if self.browse_open { "Close model browser" } else { "Browse all models" }).clicked() {
+            self.browse_open = !self.browse_open;
+            if self.browse_open && self.browse_results.lock().map(|r| r.is_none()).unwrap_or(true) {
+                self.browse_search();
+            }
+        }
+        if self.browse_open {
+            self.browse_panel(ui);
         }
         ui.label(RichText::new("Bigger models write better code but are slower. A 6 GB graphics card runs 7B to 14B models fastest.").weak());
         ui.add_space(4.0);
@@ -721,6 +737,82 @@ impl App {
         if !s.first_date.is_empty() {
             ui.label(RichText::new(format!("Counted from the git history since {} (AI commits only).", s.first_date)).weak());
         }
+    }
+
+    fn browse_search(&mut self) {
+        let results = self.browse_results.clone();
+        let busy = self.browse_busy.clone();
+        let q = self.browse_query.clone();
+        if let Ok(mut b) = busy.lock() {
+            *b = true;
+        }
+        std::thread::spawn(move || {
+            let r = browse::search(&q).unwrap_or_default();
+            if let Ok(mut g) = results.lock() {
+                *g = Some(r);
+            }
+            if let Ok(mut b) = busy.lock() {
+                *b = false;
+            }
+        });
+    }
+
+    fn browse_panel(&mut self, ui: &mut egui::Ui) {
+        ui.group(|ui| {
+            ui.horizontal(|ui| {
+                ui.label("Search");
+                let r = ui.add(egui::TextEdit::singleline(&mut self.browse_query).desired_width(200.0).hint_text("coder, qwen, llama..."));
+                let go = ui.button("Search").clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
+                if go {
+                    self.browse_search();
+                }
+                if ui.small_button("Open ollama.com").clicked() {
+                    procs::open_url("https://ollama.com/search?c=tools");
+                }
+            });
+            let busy = self.browse_busy.lock().map(|b| *b).unwrap_or(false);
+            if busy {
+                ui.label(RichText::new("Searching ollama.com...").color(ORANGE));
+            }
+            let results = self.browse_results.lock().ok().and_then(|g| g.clone());
+            if let Some(list) = &results {
+                if list.is_empty() && !busy {
+                    ui.label(RichText::new("No answer from ollama.com. Check your internet, or type a model name below.").color(ORANGE));
+                }
+            }
+            if let Some((model, tags)) = self.browse_tags.lock().ok().and_then(|g| g.clone()) {
+                ui.label(RichText::new(format!("Sizes for {model} (click one to choose it):")).strong());
+                ui.horizontal_wrapped(|ui| {
+                    for t in tags.iter().take(24) {
+                        if ui.small_button(t).clicked() {
+                            self.ai_model_input = format!("{model}:{t}");
+                        }
+                    }
+                });
+                ui.add_space(4.0);
+            }
+            egui::ScrollArea::vertical().max_height(180.0).id_salt("browse_scroll").show(ui, |ui| {
+                for name in results.unwrap_or_default().iter().take(60) {
+                    ui.horizontal(|ui| {
+                        ui.label(name);
+                        if ui.small_button("Show sizes").clicked() {
+                            let slot = self.browse_tags.clone();
+                            let n = name.clone();
+                            if let Ok(mut g) = slot.lock() {
+                                *g = Some((n.clone(), Vec::new()));
+                            }
+                            std::thread::spawn(move || {
+                                let t = browse::tags(&n).unwrap_or_default();
+                                if let Ok(mut g) = slot.lock() {
+                                    *g = Some((n, t));
+                                }
+                            });
+                        }
+                    });
+                }
+            });
+            ui.label(RichText::new("After choosing a size, press Download this model, then Use this model.").weak());
+        });
     }
 
     fn test_result(&self) -> Option<(bool, String)> {
