@@ -57,6 +57,60 @@ fn parse_model(text: &str) -> Option<String> {
     if m.is_empty() { None } else { Some(m) }
 }
 
+pub const SUGGESTED: [&str; 5] = [
+    "qwen3-coder:30b",
+    "qwen2.5-coder:32b",
+    "qwen2.5-coder:14b",
+    "qwen2.5-coder:7b",
+    "deepseek-coder-v2:16b",
+];
+
+// Names of the models Ollama has downloaded (first column of `ollama list`).
+pub fn installed_models() -> Vec<String> {
+    run(&["ollama", "list"])
+        .map(|t| {
+            t.lines()
+                .skip(1)
+                .filter_map(|l| l.split_whitespace().next().map(|m| m.to_string()))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+// Rewrites every ollama_chat/<model> in the game's loop.ps1 to the new model.
+pub fn set_model(project: &str, model: &str) -> Result<(), String> {
+    let model = model.trim();
+    if model.is_empty() || model.contains(char::is_whitespace) {
+        return Err("Type a model name like qwen2.5-coder:14b".to_string());
+    }
+    let path = format!("{project}\\loop.ps1");
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("Cannot read loop.ps1: {e}"))?;
+    let new = replace_model(&text, model).ok_or("No model line found in loop.ps1")?;
+    std::fs::write(&path, new).map_err(|e| e.to_string())
+}
+
+fn replace_model(text: &str, model: &str) -> Option<String> {
+    let key = "ollama_chat/";
+    let mut out = String::new();
+    let mut rest = text;
+    let mut found = false;
+    while let Some(i) = rest.find(key) {
+        found = true;
+        let start = i + key.len();
+        out.push_str(&rest[..start]);
+        out.push_str(model);
+        let tail = &rest[start..];
+        let len: usize = tail
+            .chars()
+            .take_while(|c| c.is_alphanumeric() || matches!(c, ':' | '.' | '-' | '_'))
+            .map(|c| c.len_utf8())
+            .sum();
+        rest = &tail[len..];
+    }
+    out.push_str(rest);
+    if found { Some(out) } else { None }
+}
+
 pub fn run_checks(model: &str) -> Vec<Check> {
     let mut v = Vec::new();
     let git = run(&["git", "--version"]);
@@ -111,7 +165,13 @@ pub fn install(fix: Fix, model: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::parse_model;
+    use super::{parse_model, replace_model};
+    #[test]
+    fn replaces_every_model() {
+        let t = "a ollama_chat/old:1b b ollama_chat/old:1b";
+        assert_eq!(replace_model(t, "new:2b").unwrap(), "a ollama_chat/new:2b b ollama_chat/new:2b");
+        assert!(replace_model("none", "x").is_none());
+    }
     #[test]
     fn finds_model_in_loop_script() {
         let t = "aider --model ollama_chat/qwen3-coder:30b --yes";

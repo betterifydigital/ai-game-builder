@@ -35,6 +35,8 @@ pub struct App {
     planner_installed: bool,
     ai_checks: Arc<Mutex<Option<Vec<localai::Check>>>>,
     ai_checked_for: String,
+    ai_models: Arc<Mutex<Vec<String>>>,
+    ai_model_input: String,
     login_checked_for: String,
     planner_version: Arc<Mutex<Option<String>>>,
     planner_test: Arc<Mutex<(bool, String)>>,
@@ -82,6 +84,8 @@ impl App {
             planner_installed: true,
             ai_checks: Arc::new(Mutex::new(None)),
             ai_checked_for: String::new(),
+            ai_models: Arc::new(Mutex::new(Vec::new())),
+            ai_model_input: String::new(),
             login_checked_for: String::new(),
             planner_version: Arc::new(Mutex::new(None)),
             planner_test: Arc::new(Mutex::new((false, String::new()))),
@@ -413,8 +417,13 @@ impl App {
             *c = None;
         }
         let shared = self.ai_checks.clone();
+        let models = self.ai_models.clone();
         let model = localai::model_for(&game.path);
+        self.ai_model_input = model.clone();
         std::thread::spawn(move || {
+            if let Ok(mut m) = models.lock() {
+                *m = localai::installed_models();
+            }
             let r = localai::run_checks(&model);
             if let Ok(mut c) = shared.lock() {
                 *c = Some(r);
@@ -429,6 +438,46 @@ impl App {
         }
         ui.label(RichText::new("The task AI writes the code. It runs on your own computer, free and unlimited.").strong());
         ui.label(format!("Model used by this game: {model}"));
+        ui.add_space(2.0);
+        let installed = self.ai_models.lock().map(|m| m.clone()).unwrap_or_default();
+        ui.horizontal(|ui| {
+            ui.label("Choose model");
+            egui::ComboBox::from_id_salt("ai_model_pick")
+                .selected_text(self.ai_model_input.clone())
+                .width(230.0)
+                .show_ui(ui, |ui| {
+                    for m in &installed {
+                        ui.selectable_value(&mut self.ai_model_input, m.clone(), format!("{m}  (downloaded)"));
+                    }
+                    for m in localai::SUGGESTED {
+                        if !installed.iter().any(|i| i == m) {
+                            ui.selectable_value(&mut self.ai_model_input, m.to_string(), format!("{m}  (not downloaded)"));
+                        }
+                    }
+                });
+        });
+        ui.horizontal(|ui| {
+            ui.label("Or type a name");
+            ui.add(egui::TextEdit::singleline(&mut self.ai_model_input).desired_width(230.0));
+        });
+        let chosen = self.ai_model_input.trim().to_string();
+        let have = installed.iter().any(|i| i == &chosen);
+        ui.horizontal(|ui| {
+            if !have && !chosen.is_empty() && ui.button("Download this model").clicked() {
+                self.msg = match localai::install(localai::Fix::Model, &chosen) {
+                    Ok(()) => "A download window opened. When it finishes, press Re-check.".to_string(),
+                    Err(e) => format!("Could not open the window: {e}"),
+                };
+            }
+            if chosen != model && ui.button("Use this model").clicked() {
+                self.msg = match localai::set_model(&game.path, &chosen) {
+                    Ok(()) => format!("Model set to {chosen}. Press Stop, wait until it stops, then Start to use it."),
+                    Err(e) => e,
+                };
+                self.run_ai_checks(game);
+            }
+        });
+        ui.label(RichText::new("Bigger models write better code but are slower. A 6 GB graphics card runs 7B to 14B models fastest.").weak());
         ui.add_space(4.0);
         let checks = self.ai_checks.lock().ok().and_then(|g| g.clone());
         match checks {
