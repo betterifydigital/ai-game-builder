@@ -985,6 +985,9 @@ impl App {
                 }
             });
             if self.phone_https.is_none() {
+                if ui.button("Open Tailscale admin (turn on HTTPS Certificates)").clicked() {
+                    procs::open_url("https://login.tailscale.com/admin/dns");
+                }
                 if let Some(ip) = self.phone_ip.clone() {
                     if ui.button("Turn on secure link (HTTPS)").clicked() {
                         match companion::enable_https(&ip) {
