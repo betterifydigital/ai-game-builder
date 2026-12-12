@@ -532,10 +532,7 @@ impl App {
 
     fn tab_log(&mut self, ui: &mut egui::Ui) {
         egui::ScrollArea::vertical().max_height(430.0).stick_to_bottom(true).show(ui, |ui| {
-            ui.label(RichText::new("Planner (all games)").strong());
-            ui.add(egui::Label::new(RichText::new(&self.planner_log).monospace()));
-            ui.add_space(8.0);
-            ui.label(RichText::new("AI loop").strong());
+            ui.label(RichText::new("AI loop log").strong());
             ui.add(egui::Label::new(RichText::new(&self.log).monospace()));
         });
     }
@@ -1113,6 +1110,10 @@ impl App {
                 });
             });
         }
+        section(ui, "Planner log (all games)", |ui| {
+            let t = if self.planner_log.trim().is_empty() { "(no planner activity yet)".to_string() } else { self.planner_log.clone() };
+            ui.add(egui::Label::new(RichText::new(t).monospace().small()));
+        });
         section(ui, "Limits", |ui| {
             egui::Grid::new("planner_limits").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
                 ui.label("Tasks per request");
