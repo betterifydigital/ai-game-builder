@@ -76,15 +76,32 @@ pub fn start(lines: procs::Lines, live: Arc<Mutex<Option<metrics::Sample>>>) -> 
     };
     let cache: Arc<Mutex<(Instant, String, Option<stats::Stats>)>> =
         Arc::new(Mutex::new((Instant::now() - Duration::from_secs(60), String::new(), None)));
-    let k = key.clone();
-    std::thread::spawn(move || {
-        for stream in listener.incoming().flatten() {
-            let (lines, live, cache, key) = (lines.clone(), live.clone(), cache.clone(), k.clone());
+    // Also listen on this computer only: Tailscale's https front door talks to 127.0.0.1.
+    let mut listeners = vec![listener];
+    if bind != "127.0.0.1" {
+        if let Ok(l) = TcpListener::bind(("127.0.0.1", PORT)) {
+            listeners.push(l);
+        }
+    }
+    for listener in listeners {
+        let (lines, live, cache, k) = (lines.clone(), live.clone(), cache.clone(), key.clone());
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let (lines, live, cache, key) = (lines.clone(), live.clone(), cache.clone(), k.clone());
+                std::thread::spawn(move || {
+                    let _ = handle(stream, &key, &lines, &live, &cache);
+                });
+            }
+        });
+    }
+    // An https front door set up by an older version pointed at the Tailscale address. Point it at this computer instead.
+    if let (Some(ip), Some(st)) = (ts.clone(), ts_out(&["serve", "status"])) {
+        if st.contains(&format!("{ip}:{PORT}")) {
             std::thread::spawn(move || {
-                let _ = handle(stream, &key, &lines, &live, &cache);
+                let _ = enable_https(&ip);
             });
         }
-    });
+    }
     Info { key, bind, error: None }
 }
 
@@ -321,7 +338,8 @@ pub fn https_url() -> Option<String> {
 
 // Turns on Tailscale's HTTPS in front of the page. Returns the https address or a plain-words problem.
 pub fn enable_https(ip: &str) -> Result<String, String> {
-    let target = format!("http://{ip}:{PORT}");
+    let _ = ip;
+    let target = format!("http://127.0.0.1:{PORT}");
     let out = ts_out(&["serve", "--bg", "--https=443", &target]).ok_or("Tailscale is not installed or not in PATH")?;
     if let Some(url) = https_url() {
         return Ok(url);
