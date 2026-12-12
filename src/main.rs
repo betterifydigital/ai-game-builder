@@ -4,11 +4,13 @@
 mod config;
 mod localai;
 mod logs;
+mod metrics;
 mod pathenv;
 mod planner;
 mod procs;
 mod scripts;
 mod setup;
+mod stats;
 mod tasks;
 mod ui;
 mod update;

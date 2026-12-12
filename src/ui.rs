@@ -2,7 +2,7 @@
 use crate::config::{self, Config, Game};
 use crate::procs::{self, Lines};
 use crate::tasks::{self, TaskInfo};
-use crate::{localai, logs, planner, scripts, setup, update};
+use crate::{metrics, stats, localai, logs, planner, scripts, setup, update};
 use eframe::egui::{self, Color32, RichText};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -18,6 +18,7 @@ enum Tab {
     Log,
     LocalAi,
     Planner,
+    Stats,
     Setup,
 }
 
@@ -37,6 +38,10 @@ pub struct App {
     ai_checked_for: String,
     restart_after_stop: Vec<String>,
     confirm_remove: bool,
+    perf: Arc<Mutex<Option<stats::Stats>>>,
+    perf_for: String,
+    live: Arc<Mutex<Option<metrics::Sample>>>,
+    perf_time: Instant,
     ai_check_time: Instant,
     ai_models: Arc<Mutex<Vec<String>>>,
     ai_model_input: String,
@@ -56,6 +61,8 @@ impl App {
     pub fn new() -> Self {
         let lines: Lines = Arc::new(Mutex::new(Vec::new()));
         procs::spawn_poller(lines.clone());
+        let live: Arc<Mutex<Option<metrics::Sample>>> = Arc::new(Mutex::new(None));
+        metrics::spawn_sampler(live.clone(), lines.clone());
         update::cleanup_old();
         scripts::install();
         let latest: Arc<Mutex<Option<u32>>> = Arc::new(Mutex::new(None));
@@ -89,6 +96,10 @@ impl App {
             ai_checked_for: String::new(),
             restart_after_stop: Vec::new(),
             confirm_remove: false,
+            perf: Arc::new(Mutex::new(None)),
+            perf_for: String::new(),
+            live,
+            perf_time: Instant::now(),
             ai_check_time: Instant::now(),
             ai_models: Arc::new(Mutex::new(Vec::new())),
             ai_model_input: String::new(),
@@ -384,6 +395,7 @@ impl App {
             ui.selectable_value(&mut self.tab, Tab::Log, "Log");
             ui.selectable_value(&mut self.tab, Tab::LocalAi, "Task AI");
             ui.selectable_value(&mut self.tab, Tab::Planner, "Planner AI");
+            ui.selectable_value(&mut self.tab, Tab::Stats, "Performance");
             ui.selectable_value(&mut self.tab, Tab::Setup, "Setup");
         });
         ui.separator();
@@ -591,6 +603,126 @@ impl App {
         ui.label(RichText::new("Needs a computer with a good graphics card and 32 GB RAM for this model. Godot is a manual download from godotengine.org.").weak());
     }
 
+    fn tab_stats(&mut self, ui: &mut egui::Ui, game: &Game) {
+        if self.perf_for != game.path || self.perf_time.elapsed() > Duration::from_secs(20) {
+            if self.perf_for != game.path {
+                if let Ok(mut p) = self.perf.lock() {
+                    *p = None;
+                }
+            }
+            self.perf_for = game.path.clone();
+            self.perf_time = Instant::now();
+            let shared = self.perf.clone();
+            let path = game.path.clone();
+            std::thread::spawn(move || {
+                let r = stats::load(&path);
+                if let Ok(mut p) = shared.lock() {
+                    *p = r;
+                }
+            });
+        }
+        let Some(s) = self.perf.lock().ok().and_then(|g| g.clone()) else {
+            ui.label(RichText::new("Reading the git history...").color(ORANGE));
+            return;
+        };
+        let open = self.tasks.open.len() as f32;
+        ui.horizontal_wrapped(|ui| {
+            stat_card(ui, "Done today", s.done_today.to_string(), GREEN);
+            stat_card(ui, "Done, last 7 days", s.done_7.to_string(), GREEN);
+            let sp = s.success_pct.map(|p| format!("{p:.0}%")).unwrap_or("-".into());
+            stat_card(ui, "Success rate, 30 days", sp, GREEN);
+            let blocked_col = if s.blocked_7 > 0 { ORANGE } else { GREEN };
+            stat_card(ui, "Blocked, last 7 days", s.blocked_7.to_string(), blocked_col);
+            let avg = s.avg_min.map(|m| format!("{m:.1} min")).unwrap_or("-".into());
+            stat_card(ui, "Average per task", avg, Color32::LIGHT_GRAY);
+            stat_card(ui, "Total done", s.total_done.to_string(), Color32::LIGHT_GRAY);
+        });
+        ui.add_space(6.0);
+        if let Some(m) = s.avg_min {
+            if open > 0.0 {
+                let hours = open * m / 60.0;
+                ui.label(format!("Open tasks ({}) will take about {:.1} hours at this pace.", open as u32, hours));
+            }
+        }
+        ui.add_space(6.0);
+        ui.label(RichText::new("Computer use right now").strong());
+        match self.live.lock().ok().and_then(|g| *g) {
+            Some(m) if metrics::now() - m.ts < 60 => {
+                gauge(ui, "Memory", m.ram_used as f32 / 1024.0, m.ram_total as f32 / 1024.0, "GB");
+                gauge(ui, "Ollama", m.ollama as f32 / 1024.0, m.ram_total as f32 / 1024.0, "GB");
+                if m.gpu >= 0 {
+                    gauge(ui, "GPU", m.gpu as f32, 100.0, "%");
+                    gauge(ui, "GPU memory", m.vram as f32 / 1024.0, m.vram_total as f32 / 1024.0, "GB");
+                } else {
+                    ui.label(RichText::new("No NVIDIA GPU found (nvidia-smi missing), GPU use not shown.").weak());
+                }
+            }
+            _ => {
+                ui.label(RichText::new("Shown while the AI loop is running and this app is open.").weak());
+            }
+        }
+        ui.horizontal_wrapped(|ui| {
+            let f = |v: Option<f32>, unit: &str| v.map(|x| format!("{x:.1} {unit}")).unwrap_or("-".into());
+            stat_card(ui, "Avg memory per task", f(s.avg_ram_gb, "GB"), Color32::LIGHT_GRAY);
+            stat_card(ui, "Avg GPU per task", f(s.avg_gpu, "%"), Color32::LIGHT_GRAY);
+            stat_card(ui, "Peak GPU memory", f(s.peak_vram_gb, "GB"), Color32::LIGHT_GRAY);
+        });
+        ui.add_space(6.0);
+        ui.label(RichText::new("Last 15 tasks").strong());
+        egui::Grid::new("task_rows").striped(true).spacing([14.0, 3.0]).show(ui, |ui| {
+            for h in ["Task", "Time", "Memory", "GPU", "GPU mem", "Result"] {
+                ui.label(RichText::new(h).weak());
+            }
+            ui.end_row();
+            for r in &s.rows {
+                let name: String = r.subject.chars().take(46).collect();
+                ui.label(name);
+                ui.label(r.minutes.map(|m| format!("{m:.1} min")).unwrap_or("-".into()));
+                ui.label(r.ram_avg_gb.map(|g| format!("{g:.1} GB")).unwrap_or("-".into()));
+                ui.label(r.gpu_avg.map(|g| format!("{g:.0}%")).unwrap_or("-".into()));
+                ui.label(r.vram_peak_gb.map(|g| format!("{g:.1} GB")).unwrap_or("-".into()));
+                if r.ok {
+                    ui.label(RichText::new("done").color(GREEN));
+                } else {
+                    ui.label(RichText::new("blocked").color(Color32::from_rgb(220, 80, 80)));
+                }
+                ui.end_row();
+            }
+        });
+        ui.label(RichText::new("Time is since the previous task finished. Memory and GPU are only recorded while this app is open.").weak());
+        ui.add_space(6.0);
+        ui.label(RichText::new("Last 14 days (green = done, red = blocked)").strong());
+        let max = s.days.iter().map(|d| d.1 + d.2).max().unwrap_or(1).max(1) as f32;
+        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width().min(560.0), 130.0), egui::Sense::hover());
+        let painter = ui.painter_at(rect);
+        let n = s.days.len().max(1) as f32;
+        let slot = rect.width() / n;
+        for (i, (date, done, blocked)) in s.days.iter().enumerate() {
+            let x = rect.left() + i as f32 * slot + slot * 0.15;
+            let w = slot * 0.7;
+            let h_done = (*done as f32 / max) * (rect.height() - 22.0);
+            let h_block = (*blocked as f32 / max) * (rect.height() - 22.0);
+            let base = rect.bottom() - 16.0;
+            painter.rect_filled(egui::Rect::from_min_max(egui::pos2(x, base - h_done), egui::pos2(x + w, base)), 2.0, GREEN);
+            painter.rect_filled(
+                egui::Rect::from_min_max(egui::pos2(x, base - h_done - h_block), egui::pos2(x + w, base - h_done)),
+                2.0,
+                Color32::from_rgb(220, 80, 80),
+            );
+            if *done + *blocked > 0 {
+                painter.text(egui::pos2(x + w / 2.0, base - h_done - h_block - 8.0), egui::Align2::CENTER_CENTER, format!("{}", done + blocked), egui::FontId::proportional(11.0), Color32::LIGHT_GRAY);
+            }
+            if i % 2 == 0 {
+                let short = date.get(5..).unwrap_or(date);
+                painter.text(egui::pos2(x + w / 2.0, rect.bottom() - 6.0), egui::Align2::CENTER_CENTER, short, egui::FontId::proportional(10.0), Color32::GRAY);
+            }
+        }
+        ui.add_space(4.0);
+        if !s.first_date.is_empty() {
+            ui.label(RichText::new(format!("Counted from the git history since {} (AI commits only).", s.first_date)).weak());
+        }
+    }
+
     fn test_result(&self) -> Option<(bool, String)> {
         self.planner_test.lock().ok().map(|t| t.clone()).filter(|t| !t.1.is_empty())
     }
@@ -754,6 +886,24 @@ impl App {
     }
 }
 
+fn gauge(ui: &mut egui::Ui, name: &str, value: f32, max: f32, unit: &str) {
+    ui.horizontal(|ui| {
+        ui.add_sized([90.0, 16.0], egui::Label::new(name));
+        let frac = if max > 0.0 { (value / max).clamp(0.0, 1.0) } else { 0.0 };
+        ui.add(egui::ProgressBar::new(frac).desired_width(220.0).text(format!("{value:.1} / {max:.0} {unit}")));
+    });
+}
+
+fn stat_card(ui: &mut egui::Ui, title: &str, value: String, color: Color32) {
+    egui::Frame::group(ui.style()).show(ui, |ui| {
+        ui.set_min_width(110.0);
+        ui.vertical(|ui| {
+            ui.label(RichText::new(title).weak().small());
+            ui.label(RichText::new(value).size(22.0).color(color).strong());
+        });
+    });
+}
+
 fn short(t: &str) -> String {
     if t.chars().count() > 150 {
         let cut: String = t.chars().take(150).collect();
@@ -790,6 +940,7 @@ impl eframe::App for App {
                 Tab::Log => self.tab_log(ui),
                 Tab::LocalAi => self.tab_local_ai(ui, &game),
                 Tab::Planner => self.tab_planner(ui, &game),
+                Tab::Stats => self.tab_stats(ui, &game),
                 Tab::Setup => self.tab_setup(ui, &game),
             }
         });
