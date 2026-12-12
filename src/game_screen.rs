@@ -90,13 +90,20 @@ impl App {
         ui.label(RichText::new(&game.name).size(26.0).strong().color(TEXT));
         ui.label(RichText::new(&game.path).monospace().size(12.0).color(MUTED));
         ui.add_space(2.0);
+        let mut stuck_text = String::new();
         ui.horizontal_wrapped(|ui| {
             let (text, col) = if stopping {
                 ("Stopping after this task", ORANGE)
             } else if loop_on && idle {
                 ("Waiting for tasks", GREEN)
             } else if loop_on {
-                ("Working on a task", GREEN)
+                match logs::quiet_minutes(Path::new(&game.path)).filter(|m| *m >= logs::STUCK_MINUTES) {
+                    Some(m) => {
+                        stuck_text = format!("May be stuck, no log activity for {m} min");
+                        (stuck_text.as_str(), ORANGE)
+                    }
+                    None => ("Working on a task", GREEN),
+                }
             } else {
                 ("Stopped", OFF)
             };

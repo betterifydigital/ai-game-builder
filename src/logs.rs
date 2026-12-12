@@ -6,6 +6,15 @@ pub fn tail(project: &Path, lines: usize) -> String {
     tail_file(&project.join("loop.log"), lines)
 }
 
+// Minutes since loop.log last changed. None when there is no log.
+pub fn quiet_minutes(project: &Path) -> Option<u64> {
+    let m = std::fs::metadata(project.join("loop.log")).ok()?.modified().ok()?;
+    Some(std::time::SystemTime::now().duration_since(m).ok()?.as_secs() / 60)
+}
+
+// A task is "quiet" long enough to be worth a warning.
+pub const STUCK_MINUTES: u64 = 30;
+
 pub fn tail_file(path: &Path, lines: usize) -> String {
     let Ok(mut file) = std::fs::File::open(path) else {
         return "(no log yet)".to_string();
