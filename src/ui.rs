@@ -20,6 +20,7 @@ enum Tab {
     Planner,
     Stats,
     Phone,
+    About,
     Setup,
 }
 
@@ -41,6 +42,7 @@ pub struct App {
     confirm_remove: bool,
     perf: Arc<Mutex<Option<stats::Stats>>>,
     perf_for: String,
+    settings: bool,
     styled: bool,
     phone: companion::Info,
     phone_ip: Option<String>,
@@ -109,6 +111,7 @@ impl App {
             confirm_remove: false,
             perf: Arc::new(Mutex::new(None)),
             perf_for: String::new(),
+            settings: false,
             styled: false,
             phone,
             phone_ip,
@@ -205,6 +208,7 @@ impl App {
             .collect();
         if !problems.is_empty() {
             self.msg = format!("Cannot start yet, fix this first: {}. Opening the Task AI tab.", problems.join("; "));
+            self.settings = true;
             self.tab = Tab::LocalAi;
             self.ai_checked_for.clear();
             return;
@@ -249,6 +253,10 @@ impl App {
             }
             if let Some(i) = pick {
                 self.sel = i;
+                self.settings = false;
+                if !matches!(self.tab, Tab::Tasks | Tab::Stats | Tab::Log | Tab::Setup) {
+                    self.tab = Tab::Tasks;
+                }
                 self.refresh();
             }
             ui.separator();
@@ -276,11 +284,22 @@ impl App {
                         self.add_name.clear();
                         self.add_path.clear();
                         self.show_add = false;
+                        self.settings = false;
                         self.tab = Tab::Setup;
                         self.refresh();
                     }
                 }
             }
+            ui.separator();
+            if ui.selectable_label(self.settings, RichText::new("Settings").strong()).clicked() {
+                self.settings = !self.settings;
+                if self.settings && !matches!(self.tab, Tab::LocalAi | Tab::Planner | Tab::Phone | Tab::About) {
+                    self.tab = Tab::LocalAi;
+                } else if !self.settings && !matches!(self.tab, Tab::Tasks | Tab::Stats | Tab::Log | Tab::Setup) {
+                    self.tab = Tab::Tasks;
+                }
+            }
+            ui.label(RichText::new("AI, planner, phone, updates").weak().small());
             ui.separator();
             ui.label(RichText::new(format!("Version {}", update::VERSION)).weak());
             let checking = self.check.lock().map(|c| c.0).unwrap_or(false);
@@ -338,6 +357,65 @@ impl App {
         });
     }
 
+    fn msg_bar(&mut self, ui: &mut egui::Ui) {
+        if !self.msg.is_empty() {
+            ui.add_space(4.0);
+            egui::Frame::group(ui.style()).fill(Color32::from_rgb(52, 40, 20)).show(ui, |ui| {
+                ui.set_width(ui.available_width());
+                ui.horizontal(|ui| {
+                    ui.label(RichText::new(&self.msg).color(ORANGE));
+                    if ui.small_button("Dismiss").clicked() {
+                        self.msg.clear();
+                    }
+                });
+            });
+        }
+    }
+
+    fn settings_view(&mut self, ui: &mut egui::Ui, game: &Game) {
+        ui.label(RichText::new("Settings").size(22.0).strong());
+        ui.label(RichText::new("These apply to the whole app, not one game.").weak());
+        self.msg_bar(ui);
+        ui.add_space(6.0);
+        ui.horizontal(|ui| {
+            ui.selectable_value(&mut self.tab, Tab::LocalAi, "Task AI");
+            ui.selectable_value(&mut self.tab, Tab::Planner, "Planner AI");
+            ui.selectable_value(&mut self.tab, Tab::Phone, "Phone");
+            ui.selectable_value(&mut self.tab, Tab::About, "About");
+        });
+        ui.separator();
+        egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.tab {
+            Tab::Planner => self.tab_planner(ui, game),
+            Tab::Phone => self.tab_phone(ui),
+            Tab::About => self.tab_about(ui),
+            _ => self.tab_local_ai(ui, game),
+        });
+    }
+
+    fn tab_about(&mut self, ui: &mut egui::Ui) {
+        page_intro(ui, "About", "AI Game Builder keeps a local AI working on your game projects.");
+        section(ui, "App", |ui| {
+            egui::Grid::new("about_grid").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
+                ui.label("Version");
+                ui.label(RichText::new(update::VERSION.to_string()).strong());
+                ui.end_row();
+                ui.label("App folder");
+                ui.label(RichText::new(config::home_dir().display().to_string()).weak());
+                ui.end_row();
+            });
+            ui.add_space(4.0);
+            ui.horizontal(|ui| {
+                if ui.button("Open app folder").clicked() {
+                    procs::open_folder(&config::home_dir().display().to_string());
+                }
+                if ui.button("Project page on GitHub").clicked() {
+                    procs::open_url("https://github.com/betterifydigital/ai-game-builder");
+                }
+            });
+            ui.label(RichText::new("Updates: use Check for updates at the bottom left.").weak().small());
+        });
+    }
+
     fn header(&mut self, ui: &mut egui::Ui, game: &Game) {
         let lines = self.snapshot();
         let loop_on = procs::is_running(&lines, "loop.ps1", &game.path);
@@ -388,34 +466,19 @@ impl App {
                         procs::open_folder(&game.path);
                     }
                     if ui.small_button("Phone page").clicked() {
+                        self.settings = true;
                         self.tab = Tab::Phone;
                     }
                 });
             });
         });
-        if !self.msg.is_empty() {
-            ui.add_space(4.0);
-            egui::Frame::group(ui.style()).fill(Color32::from_rgb(52, 40, 20)).show(ui, |ui| {
-                ui.set_width(ui.available_width());
-                ui.horizontal(|ui| {
-                    ui.label(RichText::new(&self.msg).color(ORANGE));
-                    if ui.small_button("Dismiss").clicked() {
-                        self.msg.clear();
-                    }
-                });
-            });
-        }
+        self.msg_bar(ui);
         ui.add_space(6.0);
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.tab, Tab::Tasks, "Tasks");
             ui.selectable_value(&mut self.tab, Tab::Stats, "Performance");
             ui.selectable_value(&mut self.tab, Tab::Log, "Log");
-            ui.add_space(8.0);
-            ui.selectable_value(&mut self.tab, Tab::LocalAi, "Task AI");
-            ui.selectable_value(&mut self.tab, Tab::Planner, "Planner AI");
-            ui.add_space(8.0);
-            ui.selectable_value(&mut self.tab, Tab::Phone, "Phone");
-            ui.selectable_value(&mut self.tab, Tab::Setup, "Setup");
+            ui.selectable_value(&mut self.tab, Tab::Setup, "Game files");
         });
         ui.separator();
     }
@@ -571,10 +634,15 @@ impl App {
             }
         });
 
-        section(ui, "Model", |ui| {
+        let model_title = if game.name.is_empty() { "Model".to_string() } else { format!("Model for {}", game.name) };
+        section(ui, &model_title, |ui| {
+            if game.path.is_empty() {
+                ui.label("Add a game first, then pick its model here.");
+                return;
+            }
             let installed = self.ai_models.lock().map(|m| m.clone()).unwrap_or_default();
             ui.horizontal(|ui| {
-                ui.label("In use by this game:");
+                ui.label("In use:");
                 ui.label(RichText::new(&model).strong().color(GREEN));
             });
             ui.add_space(4.0);
@@ -624,6 +692,23 @@ impl App {
                         }
                         Err(e) => e,
                     };
+                    self.run_ai_checks(game);
+                }
+                if self.cfg.games.len() > 1 && chosen != model && have && ui.button("Use for all games").clicked() {
+                    let mut n = 0;
+                    for g in self.cfg.games.clone() {
+                        if localai::set_model(&g.path, &chosen).is_ok() {
+                            n += 1;
+                            let lines = self.snapshot();
+                            if procs::is_running(&lines, "loop.ps1", &g.path) {
+                                let _ = procs::request_stop(&g.path);
+                                if !self.restart_after_stop.contains(&g.path) {
+                                    self.restart_after_stop.push(g.path.clone());
+                                }
+                            }
+                        }
+                    }
+                    self.msg = format!("Model set to {chosen} for {n} games. Running loops restart after their current task.");
                     self.run_ai_checks(game);
                 }
                 if ui.button(if self.browse_open { "Close browser" } else { "Browse all models" }).clicked() {
@@ -1146,11 +1231,16 @@ impl eframe::App for App {
         root.ctx().request_repaint_after(Duration::from_secs(2));
         self.side_panel(root);
         egui::CentralPanel::default().show(root, |ui| {
+            if self.settings {
+                let g = self.cfg.games.get(self.sel).cloned().unwrap_or(Game { name: String::new(), path: String::new() });
+                self.settings_view(ui, &g);
+                return;
+            }
             let Some(game) = self.cfg.games.get(self.sel).cloned() else {
                 ui.heading("Welcome");
                 ui.label("Follow these steps:");
-                ui.label("  1. Open the Task AI tab after adding a game and install what is missing.");
-                ui.label("  2. Open the Planner AI tab and log in (Claude Code or Codex).");
+                ui.label("  1. Open Settings, Task AI, and install what is missing.");
+                ui.label("  2. In Settings, Planner AI, log in (Claude Code or Codex).");
                 ui.label("  3. Press Start. The AI works on its own from there.");
                 ui.add_space(6.0);
                 ui.label(RichText::new("To begin, press + Add game on the left and give it your game folder.").color(ORANGE));
@@ -1163,11 +1253,9 @@ impl eframe::App for App {
             egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.tab {
                 Tab::Tasks => self.tab_tasks(ui, &game),
                 Tab::Log => self.tab_log(ui),
-                Tab::LocalAi => self.tab_local_ai(ui, &game),
-                Tab::Planner => self.tab_planner(ui, &game),
                 Tab::Stats => self.tab_stats(ui, &game),
-                Tab::Phone => self.tab_phone(ui),
                 Tab::Setup => self.tab_setup(ui, &game),
+                _ => self.tab_tasks(ui, &game),
             });
         });
     }
