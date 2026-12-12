@@ -2,7 +2,7 @@
 use crate::config::{self, Config, Game};
 use crate::procs::{self, Lines};
 use crate::tasks::{self, TaskInfo};
-use crate::{companion, browse, metrics, stats, localai, logs, planner, scripts, setup, update};
+use crate::{agents, companion, browse, metrics, stats, localai, logs, planner, scripts, setup, update};
 use eframe::egui::{self, Color32, RichText};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -18,11 +18,16 @@ enum Tab {
     Log,
     LocalAi,
     Planner,
+    Agents,
+    Quality,
     Stats,
     Phone,
     About,
     Setup,
 }
+
+#[path = "agents_page.rs"]
+mod agents_page;
 
 pub struct App {
     cfg: Config,
@@ -36,6 +41,8 @@ pub struct App {
     check: Arc<Mutex<(bool, Option<Instant>, bool)>>,
     planner: planner::PlannerSettings,
     planner_installed: bool,
+    agent_settings: agents::AgentSettings,
+    agent_data: agents_page::AgentData,
     ai_checks: Arc<Mutex<Option<Vec<localai::Check>>>>,
     ai_checked_for: String,
     restart_after_stop: Vec<String>,
@@ -107,6 +114,8 @@ impl App {
             check,
             planner: planner::load(),
             planner_installed: true,
+            agent_settings: agents::load(),
+            agent_data: agents_page::AgentData::default(),
             ai_checks: Arc::new(Mutex::new(None)),
             ai_checked_for: String::new(),
             restart_after_stop: Vec::new(),
@@ -235,6 +244,7 @@ impl App {
                 Err(e) => notes.push(format!("Planner: {e}")),
             }
         }
+        notes.extend(procs::start_agents(&lines, &game.path));
         self.msg = format!("{} (status updates in a few seconds)", notes.join(", "));
     }
 
@@ -258,7 +268,7 @@ impl App {
             if let Some(i) = pick {
                 self.sel = i;
                 self.settings = false;
-                if !matches!(self.tab, Tab::Tasks | Tab::Stats | Tab::Log | Tab::Setup) {
+                if !matches!(self.tab, Tab::Tasks | Tab::Stats | Tab::Quality | Tab::Log | Tab::Setup) {
                     self.tab = Tab::Tasks;
                 }
                 self.refresh();
@@ -297,9 +307,9 @@ impl App {
             ui.separator();
             if ui.selectable_label(self.settings, RichText::new("Settings").strong()).clicked() {
                 self.settings = !self.settings;
-                if self.settings && !matches!(self.tab, Tab::LocalAi | Tab::Planner | Tab::Phone | Tab::About) {
+                if self.settings && !matches!(self.tab, Tab::LocalAi | Tab::Planner | Tab::Agents | Tab::Phone | Tab::About) {
                     self.tab = Tab::LocalAi;
-                } else if !self.settings && !matches!(self.tab, Tab::Tasks | Tab::Stats | Tab::Log | Tab::Setup) {
+                } else if !self.settings && !matches!(self.tab, Tab::Tasks | Tab::Stats | Tab::Quality | Tab::Log | Tab::Setup) {
                     self.tab = Tab::Tasks;
                 }
             }
@@ -392,12 +402,14 @@ impl App {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.tab, Tab::LocalAi, "Task AI");
             ui.selectable_value(&mut self.tab, Tab::Planner, "Planner AI");
+            ui.selectable_value(&mut self.tab, Tab::Agents, "Reviewer & QA");
             ui.selectable_value(&mut self.tab, Tab::Phone, "Phone");
             ui.selectable_value(&mut self.tab, Tab::About, "About");
         });
         ui.separator();
         egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| match self.tab {
             Tab::Planner => self.tab_planner(ui, game),
+            Tab::Agents => self.tab_agent_settings(ui, game),
             Tab::Phone => self.tab_phone(ui),
             Tab::About => self.tab_about(ui),
             _ => self.tab_local_ai(ui, game),
@@ -452,6 +464,10 @@ impl App {
             };
             status_chip(ui, text, ok, warn);
             status_chip(ui, if planner_on { "Planner: on" } else { "Planner: off" }, planner_on, false);
+            let review_on = procs::is_running(&lines, "reviewer.ps1", &game.path);
+            let qa_on = procs::is_running(&lines, "qa.ps1", &game.path);
+            status_chip(ui, if review_on { "Reviewer: on" } else { "Reviewer: off" }, review_on, false);
+            status_chip(ui, if qa_on { "QA: on" } else { "QA: off" }, qa_on, false);
         });
         ui.add_space(4.0);
         ui.horizontal(|ui| {
@@ -484,6 +500,7 @@ impl App {
         ui.horizontal(|ui| {
             ui.selectable_value(&mut self.tab, Tab::Tasks, "Tasks");
             ui.selectable_value(&mut self.tab, Tab::Stats, "Performance");
+            ui.selectable_value(&mut self.tab, Tab::Quality, "Quality");
             ui.selectable_value(&mut self.tab, Tab::Log, "Log");
             ui.selectable_value(&mut self.tab, Tab::Setup, "Game files");
         });
@@ -1300,6 +1317,7 @@ impl eframe::App for App {
                 Tab::Tasks => self.tab_tasks(ui, &game),
                 Tab::Log => self.tab_log(ui),
                 Tab::Stats => self.tab_stats(ui, &game),
+                Tab::Quality => self.tab_quality(ui, &game),
                 Tab::Setup => self.tab_setup(ui, &game),
                 _ => self.tab_tasks(ui, &game),
             });

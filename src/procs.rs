@@ -13,7 +13,7 @@ pub type Lines = Arc<Mutex<Vec<String>>>;
 const CREATE_NO_WINDOW: u32 = 0x0800_0000;
 const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
 
-const LIST_SCRIPT: &str = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'loop\\.ps1|refill\\.ps1|panel\\.py' } | ForEach-Object { $_.CommandLine }";
+const LIST_SCRIPT: &str = "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'loop\\.ps1|refill\\.ps1|reviewer\\.ps1|qa\\.ps1|panel\\.py' } | ForEach-Object { $_.CommandLine }";
 
 // Background thread: every 5 s keep the lowercase command lines of our scripts.
 pub fn spawn_poller(shared: Lines) {
@@ -84,11 +84,16 @@ pub fn start_loop(path: &str) -> Result<(), String> {
 }
 
 pub fn start_planner(path: &str) -> Result<(), String> {
+    start_script("refill.ps1", path)
+}
+
+// Starts one of the helper scripts that sit next to the exe (planner, reviewer, QA) for a game.
+pub fn start_script(name: &str, path: &str) -> Result<(), String> {
     crate::pathenv::refresh();
     let home = crate::config::home_dir();
-    let script = home.join("refill.ps1");
+    let script = home.join(name);
     if !script.exists() {
-        return Err("refill.ps1 not found next to the exe".to_string());
+        return Err(format!("{name} not found next to the exe"));
     }
     let mut cmd = Command::new("powershell.exe");
     cmd.args(["-ExecutionPolicy", "Bypass", "-File"])
@@ -118,6 +123,21 @@ pub fn restart_planner(path: &str) {
         std::thread::sleep(Duration::from_secs(2));
         let _ = start_planner(&path);
     });
+}
+
+// Starts the reviewer and QA for a game when they are not running yet.
+pub fn start_agents(lines: &[String], path: &str) -> Vec<String> {
+    let mut notes = Vec::new();
+    for (script, label) in [("reviewer.ps1", "reviewer"), ("qa.ps1", "QA")] {
+        if is_running(lines, script, path) {
+            continue;
+        }
+        match start_script(script, path) {
+            Ok(()) => notes.push(format!("{label} started")),
+            Err(e) => notes.push(format!("{label}: {e}")),
+        }
+    }
+    notes
 }
 
 pub fn start_panel(path: &str) -> Result<(), String> {
