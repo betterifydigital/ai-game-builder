@@ -2,7 +2,7 @@
 use crate::config::{self, Config, Game};
 use crate::procs::{self, Lines};
 use crate::tasks::{self, TaskInfo};
-use crate::{browse, metrics, stats, localai, logs, planner, scripts, setup, update};
+use crate::{companion, browse, metrics, stats, localai, logs, planner, scripts, setup, update};
 use eframe::egui::{self, Color32, RichText};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -19,6 +19,7 @@ enum Tab {
     LocalAi,
     Planner,
     Stats,
+    Phone,
     Setup,
 }
 
@@ -40,6 +41,8 @@ pub struct App {
     confirm_remove: bool,
     perf: Arc<Mutex<Option<stats::Stats>>>,
     perf_for: String,
+    phone: companion::Info,
+    phone_ip: Option<String>,
     browse_open: bool,
     browse_query: String,
     browse_results: Arc<Mutex<Option<Vec<String>>>>,
@@ -68,6 +71,8 @@ impl App {
         procs::spawn_poller(lines.clone());
         let live: Arc<Mutex<Option<metrics::Sample>>> = Arc::new(Mutex::new(None));
         metrics::spawn_sampler(live.clone(), lines.clone());
+        let phone = companion::start(lines.clone(), live.clone());
+        let phone_ip = companion::tailscale_ip();
         update::cleanup_old();
         scripts::install();
         let latest: Arc<Mutex<Option<u32>>> = Arc::new(Mutex::new(None));
@@ -103,6 +108,8 @@ impl App {
             confirm_remove: false,
             perf: Arc::new(Mutex::new(None)),
             perf_for: String::new(),
+            phone,
+            phone_ip,
             browse_open: false,
             browse_query: String::new(),
             browse_results: Arc::new(Mutex::new(None)),
@@ -359,7 +366,7 @@ impl App {
             };
             ui.label(RichText::new(ptext).color(pcolor));
             ui.separator();
-            let (htext, hcolor) = if panel_on {
+            let (htext, hcolor) = if self.phone.error.is_none() {
                 ("Phone page: on", GREEN)
             } else {
                 ("Phone page: off", Color32::GRAY)
@@ -387,13 +394,7 @@ impl App {
                 procs::open_folder(&game.path);
             }
             if ui.button("Phone page").clicked() {
-                if !panel_on {
-                    self.msg = match procs::start_panel(&game.path) {
-                        Ok(()) => "Phone page started".to_string(),
-                        Err(e) => format!("Phone page: {e}"),
-                    };
-                }
-                procs::open_phone_page();
+                self.tab = Tab::Phone;
             }
         });
         if !self.msg.is_empty() {
@@ -406,6 +407,7 @@ impl App {
             ui.selectable_value(&mut self.tab, Tab::LocalAi, "Task AI");
             ui.selectable_value(&mut self.tab, Tab::Planner, "Planner AI");
             ui.selectable_value(&mut self.tab, Tab::Stats, "Performance");
+            ui.selectable_value(&mut self.tab, Tab::Phone, "Phone");
             ui.selectable_value(&mut self.tab, Tab::Setup, "Setup");
         });
         ui.separator();
@@ -815,6 +817,48 @@ impl App {
         });
     }
 
+    fn tab_phone(&mut self, ui: &mut egui::Ui) {
+        ui.label(RichText::new("Control every game from your phone").strong());
+        if let Some(e) = &self.phone.error {
+            ui.label(RichText::new(e).color(ORANGE));
+            ui.label("Another program may use the port. Close it and restart this app.");
+            return;
+        }
+        let host = self.phone_ip.clone().unwrap_or_else(|| "this-computer-ip".to_string());
+        let url = format!("http://{host}:{}/?k={}", companion::PORT, self.phone.key);
+        let local = format!("http://localhost:{}/?k={}", companion::PORT, self.phone.key);
+        if self.phone_ip.is_none() {
+            ui.label(RichText::new("Tailscale was not found, so the page is open on your home network only. Install Tailscale on this computer and your phone to use it anywhere.").color(ORANGE));
+        } else {
+            ui.label(RichText::new("OK Tailscale found. Your phone needs Tailscale too, signed in to the same account.").color(GREEN));
+        }
+        ui.add_space(6.0);
+        ui.label("1. On your phone, open this link:");
+        ui.add(egui::TextEdit::singleline(&mut url.clone()).desired_width(f32::INFINITY));
+        ui.horizontal(|ui| {
+            if ui.button("Copy link").clicked() {
+                ui.ctx().copy_text(url.clone());
+                self.msg = "Link copied. Send it to your phone, for example by WhatsApp to yourself.".to_string();
+            }
+            if ui.button("Open here to test").clicked() {
+                procs::open_url(&local);
+            }
+        });
+        ui.add_space(6.0);
+        ui.label("2. If the phone cannot connect, allow it through the Windows firewall (asks for admin once):");
+        if ui.button("Allow phone access").clicked() {
+            self.msg = match companion::open_firewall() {
+                Ok(()) => "Approve the Windows prompt, then try the link again.".to_string(),
+                Err(e) => format!("Could not open the prompt: {e}"),
+            };
+        }
+        ui.add_space(6.0);
+        ui.label(RichText::new("The link contains your secret key, so only share it with yourself. The page lets you start, stop and add tasks.").weak());
+        if !self.msg.is_empty() {
+            ui.label(RichText::new(&self.msg).color(ORANGE));
+        }
+    }
+
     fn test_result(&self) -> Option<(bool, String)> {
         self.planner_test.lock().ok().map(|t| t.clone()).filter(|t| !t.1.is_empty())
     }
@@ -1033,6 +1077,7 @@ impl eframe::App for App {
                 Tab::LocalAi => self.tab_local_ai(ui, &game),
                 Tab::Planner => self.tab_planner(ui, &game),
                 Tab::Stats => self.tab_stats(ui, &game),
+                Tab::Phone => self.tab_phone(ui),
                 Tab::Setup => self.tab_setup(ui, &game),
             }
         });

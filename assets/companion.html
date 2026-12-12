@@ -1,0 +1,63 @@
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AI Game Builder</title>
+<style>
+:root{--bg:#141417;--card:#1f1f25;--tx:#e8e8ea;--mut:#8b8b93;--ok:#50c878;--warn:#f0aa3c;--bad:#dc5050}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px system-ui,sans-serif;padding:12px;padding-bottom:70px}
+h1{font-size:18px;margin:4px 0 10px}select,input,textarea,button{font:inherit;color:var(--tx);background:var(--card);border:1px solid #33333b;border-radius:10px;padding:10px}
+button{cursor:pointer}button.go{background:#1f5a3a;border-color:#2d7d53}button.stop{background:#5a2a2a;border-color:#7d3d3d}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.card{background:var(--card);border-radius:12px;padding:10px 12px;min-width:100px;flex:1}
+.card b{display:block;font-size:22px}.mut{color:var(--mut);font-size:13px}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
+.t{padding:8px 0;border-bottom:1px solid #2a2a31;font-size:14px}pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--card);padding:10px;border-radius:10px}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#101013;border-top:1px solid #2a2a31}nav button{flex:1;border:0;border-radius:0;background:none;padding:14px 4px}nav button.on{color:var(--ok);font-weight:600}
+.bar{height:10px;background:#2a2a31;border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
+.chart{display:flex;align-items:flex-end;gap:3px;height:90px}.chart div{flex:1;display:flex;flex-direction:column;justify-content:flex-end}.chart i{display:block;background:var(--ok)}.chart u{display:block;background:var(--bad)}
+</style></head><body>
+<h1>AI Game Builder</h1>
+<div id="login" style="display:none"><p>Open this page from the link shown in the app (it contains your key), or paste the key:</p><input id="key" placeholder="key"><button onclick="saveKey()">Save</button></div>
+<div id="app" style="display:none">
+<select id="game" onchange="load()"></select>
+<div id="status" class="row"></div>
+<div class="row"><button class="go" onclick="act('start')">Start</button><button class="stop" onclick="act('stop')">Stop after task</button></div>
+<div id="msg" class="mut"></div>
+<div id="tab"></div>
+</div>
+<nav id="nav"><button data-t="tasks" class="on">Tasks</button><button data-t="perf">Performance</button><button data-t="log">Log</button></nav>
+<script>
+let K=localStorage.getItem('k')||'';const q=new URLSearchParams(location.search);if(q.get('k')){K=q.get('k');localStorage.setItem('k',K);history.replaceState(null,'','/')}
+let S=null,T='tasks';
+function saveKey(){K=document.getElementById('key').value.trim();localStorage.setItem('k',K);load()}
+async function api(p,opt={}){opt.headers={'X-Key':K};const r=await fetch(p,opt);if(r.status==401){document.getElementById('login').style.display='block';document.getElementById('app').style.display='none';throw 0}return r.json()}
+const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
+async function load(){const g=document.getElementById('game');const gi=g.value||0;
+ try{S=await api('/api/state?game='+gi)}catch(e){return}
+ document.getElementById('login').style.display='none';document.getElementById('app').style.display='block';
+ if(g.options.length!=S.games.length){g.innerHTML=S.games.map((x,i)=>`<option value="${i}">${esc(x.name)}</option>`).join('');g.value=S.sel}
+ const cur=S.games[S.sel]||{};
+ document.getElementById('status').innerHTML=
+  `<div class="card"><span class="mut">AI loop</span><b class="${cur.loop?'ok':'mut'}">${cur.loop?(cur.idle?'waiting':'working'):'stopped'}</b></div>
+   <div class="card"><span class="mut">Planner</span><b class="${cur.planner?'ok':'mut'}">${cur.planner?'on':'off'}</b></div>
+   <div class="card"><span class="mut">Open</span><b>${S.open.length}</b></div>
+   <div class="card"><span class="mut">Done</span><b class="ok">${S.done}</b></div>
+   <div class="card"><span class="mut">Blocked</span><b class="${S.blocked.length?'bad':''}">${S.blocked.length}</b></div>`;
+ draw()}
+function draw(){if(!S)return;let h='';
+ if(T=='tasks'){h=`<div class="row"><input id="nt" style="flex:1" placeholder="New task for the AI"><button onclick="addTask()">Add</button></div>`;
+  if(S.blocked.length)h+=`<h3 class="bad">Blocked</h3>`+S.blocked.map(t=>`<div class="t bad">${esc(t)}</div>`).join('');
+  h+=`<h3>Open (${S.open.length})</h3>`+S.open.slice(0,40).map(t=>`<div class="t">${esc(t)}</div>`).join('');
+  h+=`<h3>Recently done</h3>`+S.recent.map(t=>`<div class="t mut">${esc(t)}</div>`).join('')}
+ if(T=='perf'){const p=S.perf||{};const m=S.live;
+  if(m){const b=(n,v,mx,u)=>`<div class="mut">${n}: ${v.toFixed(1)} / ${mx.toFixed(0)} ${u}</div><div class="bar"><i style="width:${Math.min(100,v/mx*100)}%"></i></div>`;
+   h+=b('Memory',m.ram_used/1024,m.ram_total/1024,'GB')+b('Ollama',m.ollama/1024,m.ram_total/1024,'GB');
+   if(m.gpu>=0)h+=b('GPU',m.gpu,100,'%')+b('GPU memory',m.vram/1024,m.vram_total/1024,'GB')}
+  else h+=`<p class="mut">Live memory and GPU show while the loop runs and the app is open.</p>`;
+  if(p.days){h+=`<div class="row"><div class="card"><span class="mut">Today</span><b>${p.done_today}</b></div><div class="card"><span class="mut">7 days</span><b>${p.done_7}</b></div><div class="card"><span class="mut">Success</span><b>${p.success_pct==null?'-':Math.round(p.success_pct)+'%'}</b></div><div class="card"><span class="mut">Avg/task</span><b>${p.avg_min==null?'-':p.avg_min.toFixed(1)+'m'}</b></div></div>`;
+   const mx=Math.max(1,...p.days.map(d=>d[1]+d[2]));h+=`<div class="chart">`+p.days.map(d=>`<div title="${d[0]}"><u style="height:${d[2]/mx*80}px"></u><i style="height:${d[1]/mx*80}px"></i></div>`).join('')+`</div><div class="mut">Last 14 days</div>`;
+   h+=`<h3>Last tasks</h3>`+p.rows.map(r=>`<div class="t"><span class="${r.ok?'ok':'bad'}">${r.ok?'done':'blocked'}</span> ${esc(r.subject)}<div class="mut">${r.minutes==null?'-':r.minutes.toFixed(1)+' min'} · ${r.ram==null?'-':r.ram.toFixed(1)+' GB'} · GPU ${r.gpu==null?'-':Math.round(r.gpu)+'%'}</div></div>`).join('')}
+  else h+=`<p class="mut">Reading the git history...</p>`}
+ if(T=='log')h=`<h3>Planner</h3><pre>${esc(S.planner_log)}</pre><h3>AI loop</h3><pre>${esc(S.log)}</pre>`;
+ const keep=document.getElementById('nt')?document.getElementById('nt').value:'';document.getElementById('tab').innerHTML=h;if(keep)document.getElementById('nt').value=keep}
+async function act(a){const r=await api('/api/'+a+'?game='+document.getElementById('game').value,{method:'POST'});document.getElementById('msg').textContent=r.msg||'';setTimeout(load,1500)}
+async function addTask(){const el=document.getElementById('nt');if(!el.value.trim())return;const r=await api('/api/add?game='+document.getElementById('game').value,{method:'POST',body:el.value});el.value='';document.getElementById('msg').textContent=r.msg||'';load()}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{T=b.dataset.t;document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x==b));draw()});
+load();setInterval(load,5000);
+</script></body></html>
