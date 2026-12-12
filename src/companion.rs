@@ -270,7 +270,21 @@ fn handle(
             let live_json = live.lock().ok().and_then(|g| *g).filter(|m| metrics::now() - m.ts < 60).map(|m| {
                 json!({"ram_used": m.ram_used, "ram_total": m.ram_total, "ollama": m.ollama, "gpu": m.gpu, "vram": m.vram, "vram_total": m.vram_total})
             });
-            json!({"games": games, "sel": cfg.games.iter().position(|g| g.path == game.path).unwrap_or(0),
+            let last_line = log.lines().rev().map(|l| l.trim()).find(|l| !l.is_empty()).unwrap_or("").to_string();
+            let low = last_line.to_lowercase();
+            let stage = if low.contains("godot") || low.contains("test") || low.contains("gate") || low.contains("check") {
+                "Running the quality checks"
+            } else if low.contains("commit") {
+                "Saving the finished work"
+            } else if low.contains("applied edit") || low.contains("tokens") || low.contains("aider") {
+                "Writing code"
+            } else if low.contains("no open tasks") {
+                "Waiting for tasks"
+            } else {
+                "Working"
+            };
+            let last_short: String = last_line.chars().take(160).collect();
+            json!({"stage": stage, "last_line": last_short, "games": games, "sel": cfg.games.iter().position(|g| g.path == game.path).unwrap_or(0),
                    "open": info.open, "done": info.done, "blocked": info.blocked,
                    "recent": info.recent_done.iter().rev().take(8).collect::<Vec<_>>(),
                    "log": log, "planner_log": logs::tail_file(&config::home_dir().join("refill.log"), 8),
