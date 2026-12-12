@@ -1,65 +1,108 @@
-<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>AI Game Builder</title>
-<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#141417"><link rel="apple-touch-icon" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
+<link rel="manifest" href="/manifest.webmanifest"><meta name="theme-color" content="#101214"><link rel="apple-touch-icon" href="/icon-192.png"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="mobile-web-app-capable" content="yes">
 <style>
-:root{--bg:#141417;--card:#1f1f25;--tx:#e8e8ea;--mut:#8b8b93;--ok:#50c878;--warn:#f0aa3c;--bad:#dc5050}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px system-ui,sans-serif;padding:12px;padding-bottom:70px}
-h1{font-size:18px;margin:4px 0 10px}select,input,textarea,button{font:inherit;color:var(--tx);background:var(--card);border:1px solid #33333b;border-radius:10px;padding:10px}
-button{cursor:pointer}button.go{background:#1f5a3a;border-color:#2d7d53}button.stop{background:#5a2a2a;border-color:#7d3d3d}
-.row{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}.card{background:var(--card);border-radius:12px;padding:10px 12px;min-width:100px;flex:1}
-.card b{display:block;font-size:22px}.mut{color:var(--mut);font-size:13px}.ok{color:var(--ok)}.warn{color:var(--warn)}.bad{color:var(--bad)}
-.t{padding:8px 0;border-bottom:1px solid #2a2a31;font-size:14px}pre{white-space:pre-wrap;word-break:break-word;font-size:12px;background:var(--card);padding:10px;border-radius:10px}
-nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#101013;border-top:1px solid #2a2a31}nav button{flex:1;border:0;border-radius:0;background:none;padding:14px 4px}nav button.on{color:var(--ok);font-weight:600}
-.bar{height:10px;background:#2a2a31;border-radius:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--ok)}
-.chart{display:flex;align-items:flex-end;gap:3px;height:90px}.chart div{flex:1;display:flex;flex-direction:column;justify-content:flex-end}.chart i{display:block;background:var(--ok)}.chart u{display:block;background:var(--bad)}
+:root{--canvas:#101214;--surface:#15181B;--card:#191D21;--raised:#20252A;--bd:#30363C;--inb:#68727B;--tx:#F1F4F2;--sec:#A4ADB5;--mut:#89939B;--ok:#50C878;--okbg:#14291D;--warn:#F0AA3C;--warnbg:#302618;--bad:#F28B8B;--badbg:#321E21;--badbd:#DC5050;--off:#707983}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;background:var(--canvas);color:var(--tx);font:15px/1.4 Inter,system-ui,-apple-system,"Segoe UI",sans-serif;padding:16px 16px calc(84px + env(safe-area-inset-bottom))}
+h1{font-size:26px;font-weight:500;margin:4px 0 2px}h2{font-size:18px;font-weight:600;margin:20px 0 8px}
+.sub{color:var(--sec);font-size:13px}.mut{color:var(--mut);font-size:12px}
+select,input,button{font:inherit;color:var(--tx);min-height:44px;border-radius:8px;border:1px solid var(--bd);background:var(--raised);padding:0 14px}
+select{width:100%;margin:12px 0 4px;appearance:none;background:var(--card);border-radius:12px}
+input{width:100%;background:var(--surface);border-color:var(--inb)}input:focus,select:focus,button:focus-visible{outline:2px solid #94D8AB;outline-offset:1px}
+button{cursor:pointer;font-weight:500}button:disabled{opacity:.45}
+button.go{background:var(--ok);color:#081A0F;border-color:var(--ok);font-weight:600}
+button.stop{background:transparent;color:var(--bad);border-color:var(--badbd)}
+.status{display:flex;flex-wrap:wrap;gap:6px 14px;margin:8px 0 4px;font-size:13px;color:var(--sec)}
+.status b{color:var(--tx);font-weight:500}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--off);margin-right:6px}.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:10px 0}
+.tile{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:10px 12px}.tile span{display:block;font-size:12px;color:var(--sec)}.tile b{display:block;font-size:24px;font-weight:600;margin-top:2px}
+.tiles.four{grid-template-columns:repeat(2,1fr)}
+.btns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:10px 0}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:12px;padding:4px 14px}
+.t{padding:12px 0;border-bottom:1px solid var(--bd);font-size:14px;word-break:break-word}.t:last-child{border:0}
+.t.bad{color:var(--bad)}.t.done{color:var(--sec)}.t .tag{font-size:12px;margin-right:6px}
+.add{display:flex;gap:8px;margin:12px 0}.add input{flex:1}.add button{min-width:84px}
+.banner{border-radius:12px;padding:12px 14px;margin:10px 0;font-size:14px}
+.banner.warn{background:var(--warnbg);color:var(--warn);border:1px solid #5b4720}.banner.bad{background:var(--badbg);color:var(--bad);border:1px solid #5b2d31}
+.banner button{margin-top:10px;width:100%}
+pre{white-space:pre-wrap;word-break:break-word;font:12px/1.45 ui-monospace,Consolas,monospace;background:var(--surface);border:1px solid var(--bd);padding:12px;border-radius:12px;max-height:55vh;overflow:auto}
+.bar{height:6px;background:var(--bd);border-radius:3px;overflow:hidden;margin-top:6px}.bar i{display:block;height:100%;background:var(--ok)}
+.chart{display:flex;align-items:flex-end;gap:3px;height:96px;padding:10px 0}.chart div{flex:1;display:flex;flex-direction:column;justify-content:flex-end}.chart i{display:block;background:var(--ok);border-radius:2px 2px 0 0}.chart u{display:block;background:var(--badbd);border-radius:2px 2px 0 0}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:var(--surface);border-top:1px solid var(--bd);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;border-radius:0;background:none;color:var(--sec);min-height:56px;position:relative;font-weight:500}
+nav button.on{color:var(--tx)}nav button.on::after{content:"";position:absolute;left:30%;right:30%;top:0;height:3px;background:var(--ok);border-radius:0 0 3px 3px}
+.pill{display:inline-block;background:var(--raised);color:var(--sec);border-radius:99px;font-size:12px;padding:1px 8px;margin-left:6px}
+.cl{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.hide{display:none}
 </style></head><body>
 <h1>AI Game Builder</h1>
-<div id="offline" class="warn" style="display:none;margin:6px 0">Cannot reach the laptop. Is it on, with the app open and Tailscale connected?</div>
-<div id="login" style="display:none"><p>Open this page from the link shown in the app (it contains your key), or paste the key:</p><input id="key" placeholder="key"><button onclick="saveKey()">Save</button></div>
-<div id="app" style="display:none">
-<select id="game" onchange="load()"></select>
-<div id="status" class="row"></div>
-<div class="row"><button class="go" onclick="act('start')">Start</button><button class="stop" onclick="act('stop')">Stop after task</button></div>
-<div id="msg" class="mut"></div>
-<div id="tab"></div>
+<div class="sub" id="subtitle">Control your games from here</div>
+
+<div id="login" class="hide">
+ <div class="card" style="padding:16px;margin-top:14px">
+  <h2 style="margin-top:0">Enter your key</h2>
+  <p class="sub">Open this page from the link shown in the app (it contains your key), or paste the key here.</p>
+  <input id="key" placeholder="Key" autocomplete="off" autocapitalize="off"><div style="height:10px"></div>
+  <button class="go" style="width:100%" onclick="saveKey()">Save and open</button>
+ </div>
 </div>
+
+<div id="offline" class="hide banner warn">
+ <b>Cannot reach your laptop.</b>
+ <div id="offsub" style="margin-top:4px">Check that it is on, the app is open and Tailscale is connected.</div>
+ <button onclick="load()">Retry</button>
+</div>
+
+<div id="app" class="hide">
+ <select id="game" onchange="load()"></select>
+ <div class="status" id="status"></div>
+ <div class="tiles" id="tiles"></div>
+ <div class="btns"><button class="go" id="bstart" onclick="act('start')">Start</button><button class="stop" id="bstop" onclick="act('stop')">Stop after task</button></div>
+ <div id="msg" class="mut"></div>
+ <div id="tab"></div>
+</div>
+
 <nav id="nav"><button data-t="tasks" class="on">Tasks</button><button data-t="perf">Performance</button><button data-t="log">Log</button></nav>
 <script>
 let K=localStorage.getItem('k')||'';const q=new URLSearchParams(location.search);if(q.get('k')){K=q.get('k');localStorage.setItem('k',K);history.replaceState(null,'','/')}
-let S=null,T='tasks';
-function saveKey(){K=document.getElementById('key').value.trim();localStorage.setItem('k',K);load()}
-async function api(p,opt={}){opt.headers={'X-Key':K};let r;try{r=await fetch(p,opt)}catch(e){document.getElementById('offline').style.display='block';throw 0}document.getElementById('offline').style.display='none';if(r.status==401){document.getElementById('login').style.display='block';document.getElementById('app').style.display='none';throw 0}return r.json()}
+let S=null,T='tasks',LAST=0,OFF=false;const $=id=>document.getElementById(id);
+function saveKey(){K=$('key').value.trim();localStorage.setItem('k',K);load()}
 const esc=s=>String(s).replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
-async function load(){const g=document.getElementById('game');const gi=g.value||0;
+const hm=t=>new Date(t).toLocaleTimeString([], {hour:'2-digit',minute:'2-digit'});
+function setOffline(on){OFF=on;$('offline').classList.toggle('hide',!on);
+ if(on&&S){$('offsub').textContent='Showing the last known data from '+hm(LAST)+'. Check that the laptop is on, the app is open and Tailscale is connected.'}
+ $('bstart').disabled=on;$('bstop').disabled=on;const nt=$('nt');if(nt)nt.disabled=on}
+async function api(p,opt={}){opt.headers={'X-Key':K};let r;try{r=await fetch(p,opt)}catch(e){setOffline(true);throw 0}
+ if(r.status==401){$('login').classList.remove('hide');$('app').classList.add('hide');$('nav').classList.add('hide');setOffline(false);throw 0}
+ setOffline(false);return r.json()}
+async function load(){const g=$('game');const gi=g.value||0;
  try{S=await api('/api/state?game='+gi)}catch(e){return}
- document.getElementById('login').style.display='none';document.getElementById('app').style.display='block';
+ LAST=Date.now();$('login').classList.add('hide');$('app').classList.remove('hide');$('nav').classList.remove('hide');
  if(g.options.length!=S.games.length){g.innerHTML=S.games.map((x,i)=>`<option value="${i}">${esc(x.name)}</option>`).join('');g.value=S.sel}
  const cur=S.games[S.sel]||{};
- document.getElementById('status').innerHTML=
-  `<div class="card"><span class="mut">AI loop</span><b class="${cur.loop?'ok':'mut'}">${cur.loop?(cur.idle?'waiting':'working'):'stopped'}</b></div>
-   <div class="card"><span class="mut">Planner</span><b class="${cur.planner?'ok':'mut'}">${cur.planner?'on':'off'}</b></div>
-   <div class="card"><span class="mut">Open</span><b>${S.open.length}</b></div>
-   <div class="card"><span class="mut">Done</span><b class="ok">${S.done}</b></div>
-   <div class="card"><span class="mut">Blocked</span><b class="${S.blocked.length?'bad':''}">${S.blocked.length}</b></div>`;
+ const loopTxt=cur.loop?(cur.idle?'Waiting':'Working on a task'):'Stopped';
+ $('status').innerHTML=`<span><i class="dot ${cur.loop?(cur.idle?'warn':'ok'):''}"></i>AI loop <b>${loopTxt}</b></span><span><i class="dot ${cur.planner?'ok':''}"></i>Planner <b>${cur.planner?'On':'Off'}</b></span>`;
+ $('tiles').innerHTML=`<div class="tile"><span>Open</span><b>${S.open.length}</b></div><div class="tile"><span>Done</span><b style="color:var(--ok)">${S.done}</b></div><div class="tile"><span>Blocked</span><b style="color:${S.blocked.length?'var(--bad)':'var(--tx)'}">${S.blocked.length}</b></div>`;
+ $('bstart').disabled=!!cur.loop;
  draw()}
 function draw(){if(!S)return;let h='';
- if(T=='tasks'){h=`<div class="row"><input id="nt" style="flex:1" placeholder="New task for the AI"><button onclick="addTask()">Add</button></div>`;
-  if(S.blocked.length)h+=`<h3 class="bad">Blocked</h3>`+S.blocked.map(t=>`<div class="t bad">${esc(t)}</div>`).join('');
-  h+=`<h3>Open (${S.open.length})</h3>`+S.open.slice(0,40).map(t=>`<div class="t">${esc(t)}</div>`).join('');
-  h+=`<h3>Recently done</h3>`+S.recent.map(t=>`<div class="t mut">${esc(t)}</div>`).join('')}
- if(T=='perf'){const p=S.perf||{};const m=S.live;
-  if(m){const b=(n,v,mx,u)=>`<div class="mut">${n}: ${v.toFixed(1)} / ${mx.toFixed(0)} ${u}</div><div class="bar"><i style="width:${Math.min(100,v/mx*100)}%"></i></div>`;
-   h+=b('Memory',m.ram_used/1024,m.ram_total/1024,'GB')+b('Ollama',m.ollama/1024,m.ram_total/1024,'GB');
-   if(m.gpu>=0)h+=b('GPU',m.gpu,100,'%')+b('GPU memory',m.vram/1024,m.vram_total/1024,'GB')}
-  else h+=`<p class="mut">Live memory and GPU show while the loop runs and the app is open.</p>`;
-  if(p.days){h+=`<div class="row"><div class="card"><span class="mut">Today</span><b>${p.done_today}</b></div><div class="card"><span class="mut">7 days</span><b>${p.done_7}</b></div><div class="card"><span class="mut">Success</span><b>${p.success_pct==null?'-':Math.round(p.success_pct)+'%'}</b></div><div class="card"><span class="mut">Avg/task</span><b>${p.avg_min==null?'-':p.avg_min.toFixed(1)+'m'}</b></div></div>`;
-   const mx=Math.max(1,...p.days.map(d=>d[1]+d[2]));h+=`<div class="chart">`+p.days.map(d=>`<div title="${d[0]}"><u style="height:${d[2]/mx*80}px"></u><i style="height:${d[1]/mx*80}px"></i></div>`).join('')+`</div><div class="mut">Last 14 days</div>`;
-   h+=`<h3>Last tasks</h3>`+p.rows.map(r=>`<div class="t"><span class="${r.ok?'ok':'bad'}">${r.ok?'done':'blocked'}</span> ${esc(r.subject)}<div class="mut">${r.minutes==null?'-':r.minutes.toFixed(1)+' min'} · ${r.ram==null?'-':r.ram.toFixed(1)+' GB'} · GPU ${r.gpu==null?'-':Math.round(r.gpu)+'%'}</div></div>`).join('')}
-  else h+=`<p class="mut">Reading the git history...</p>`}
- if(T=='log')h=`<h3>Planner</h3><pre>${esc(S.planner_log)}</pre><h3>AI loop</h3><pre>${esc(S.log)}</pre>`;
- const keep=document.getElementById('nt')?document.getElementById('nt').value:'';document.getElementById('tab').innerHTML=h;if(keep)document.getElementById('nt').value=keep}
-async function act(a){const r=await api('/api/'+a+'?game='+document.getElementById('game').value,{method:'POST'});document.getElementById('msg').textContent=r.msg||'';setTimeout(load,1500)}
-async function addTask(){const el=document.getElementById('nt');if(!el.value.trim())return;const r=await api('/api/add?game='+document.getElementById('game').value,{method:'POST',body:el.value});el.value='';document.getElementById('msg').textContent=r.msg||'';load()}
-document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{T=b.dataset.t;document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x==b));draw()});
+ if(T=='tasks'){h=`<div class="add"><input id="nt" placeholder="New task for the AI"><button class="go" onclick="addTask()">Add task</button></div>`;
+  if(S.blocked.length)h+=`<div class="banner bad">${S.blocked.length} task${S.blocked.length>1?'s need':' needs'} your help</div><div class="card">`+S.blocked.map(t=>`<div class="t bad"><div class="cl">${esc(t)}</div></div>`).join('')+`</div>`;
+  h+=`<h2>Open<span class="pill">${S.open.length}</span></h2><div class="card">`+(S.open.length?S.open.slice(0,40).map(t=>`<div class="t"><div class="cl">${esc(t)}</div></div>`).join(''):`<div class="t done">No open tasks. Add one above, or let the planner write them.</div>`)+`</div>`;
+  h+=`<h2>Recently done</h2><div class="card">`+(S.recent.length?S.recent.map(t=>`<div class="t done"><div class="cl">${esc(t)}</div></div>`).join(''):`<div class="t done">Nothing finished yet.</div>`)+`</div>`}
+ if(T=='perf'){const p=S.perf||{};const m=S.live;h=`<h2 style="margin-top:6px">Computer use</h2>`;
+  if(m){const b=(n,v,mx,u)=>`<div class="tile"><span>${n}</span><b style="font-size:20px">${v.toFixed(1)} / ${mx.toFixed(0)} ${u}</b><div class="bar"><i style="width:${Math.min(100,v/mx*100)}%"></i></div></div>`;
+   h+=`<div class="tiles four">`+b('Memory',m.ram_used/1024,m.ram_total/1024,'GB')+b('Ollama memory',m.ollama/1024,m.ram_total/1024,'GB');
+   if(m.gpu>=0)h+=b('GPU',m.gpu,100,'%')+b('GPU memory',m.vram/1024,m.vram_total/1024,'GB');h+=`</div>`}
+  else h+=`<div class="card"><div class="t done">Live memory and GPU show while the loop runs and the app is open.</div></div>`;
+  if(p.days){h+=`<h2>Results</h2><div class="tiles four"><div class="tile"><span>Done today</span><b>${p.done_today}</b></div><div class="tile"><span>Done last 7 days</span><b>${p.done_7}</b></div><div class="tile"><span>Success rate</span><b style="color:var(--ok)">${p.success_pct==null?'-':Math.round(p.success_pct)+'%'}</b></div><div class="tile"><span>Average time</span><b>${p.avg_min==null?'-':p.avg_min.toFixed(1)+' min'}</b></div></div>`;
+   const mx=Math.max(1,...p.days.map(d=>d[1]+d[2]));h+=`<h2>Last 14 days</h2><div class="card"><div class="chart">`+p.days.map(d=>`<div title="${d[0]}"><u style="height:${d[2]/mx*80}px"></u><i style="height:${d[1]/mx*80}px"></i></div>`).join('')+`</div></div>`;
+   h+=`<h2>Last tasks</h2><div class="card">`+p.rows.map(r=>`<div class="t"><span class="tag" style="color:${r.ok?'var(--ok)':'var(--bad)'}">${r.ok?'Done':'Blocked'}</span>${esc(r.subject)}<div class="mut">${r.minutes==null?'-':r.minutes.toFixed(1)+' min'} · ${r.ram==null?'-':r.ram.toFixed(1)+' GB'} · GPU ${r.gpu==null?'-':Math.round(r.gpu)+'%'}</div></div>`).join('')+`</div>`}
+  else h+=`<p class="sub">Reading the git history...</p>`}
+ if(T=='log')h=`<h2 style="margin-top:6px">Planner</h2><pre>${esc(S.planner_log)}</pre><h2>AI loop</h2><pre>${esc(S.log)}</pre>`;
+ const keep=$('nt')?$('nt').value:'';const focus=document.activeElement&&document.activeElement.id=='nt';$('tab').innerHTML=h;if($('nt')){$('nt').value=keep;$('nt').disabled=OFF;if(focus)$('nt').focus()}}
+async function act(a){try{const r=await api('/api/'+a+'?game='+$('game').value,{method:'POST'});$('msg').textContent=r.msg||'';setTimeout(()=>{$('msg').textContent=''},30000);setTimeout(load,1500)}catch(e){}}
+async function addTask(){const el=$('nt');if(!el.value.trim())return;try{const r=await api('/api/add?game='+$('game').value,{method:'POST',body:el.value});el.value='';$('msg').textContent=r.msg||'';setTimeout(()=>{$('msg').textContent=''},30000);load()}catch(e){}}
+document.querySelectorAll('nav button').forEach(b=>b.onclick=()=>{T=b.dataset.t;document.querySelectorAll('nav button').forEach(x=>x.classList.toggle('on',x==b));draw();scrollTo(0,0)});
 load();setInterval(load,5000);if('serviceWorker' in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
 </script></body></html>
