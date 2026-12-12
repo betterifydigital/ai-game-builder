@@ -14,6 +14,7 @@ mod procs;
 mod scripts;
 mod setup;
 mod stats;
+mod theme;
 mod tasks;
 mod ui;
 mod update;

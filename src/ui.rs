@@ -8,9 +8,10 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-const GREEN: Color32 = Color32::from_rgb(80, 200, 120);
-const ORANGE: Color32 = Color32::from_rgb(240, 170, 60);
-const RED: Color32 = Color32::from_rgb(230, 90, 90);
+use crate::theme;
+const GREEN: Color32 = theme::GREEN;
+const ORANGE: Color32 = theme::ORANGE;
+const RED: Color32 = theme::RED_TEXT;
 
 #[derive(PartialEq, Clone, Copy)]
 enum Tab {
@@ -28,6 +29,10 @@ enum Tab {
 
 #[path = "agents_page.rs"]
 mod agents_page;
+#[path = "game_screen.rs"]
+mod game_screen;
+#[path = "perf_screen.rs"]
+mod perf_screen;
 
 pub struct App {
     cfg: Config,
@@ -249,22 +254,12 @@ impl App {
     }
 
     fn side_panel(&mut self, root: &mut egui::Ui) {
-        egui::Panel::left("games").min_size(180.0).show(root, |ui| {
-            ui.heading("Games");
-            ui.add_space(6.0);
-            let lines = self.snapshot();
-            let mut pick = None;
-            for (i, game) in self.cfg.games.iter().enumerate() {
-                let on = procs::is_running(&lines, "loop.ps1", &game.path);
-                let dot = if on { GREEN } else { Color32::GRAY };
-                ui.horizontal(|ui| {
-                    let (rect, _) = ui.allocate_exact_size(egui::vec2(12.0, 12.0), egui::Sense::hover());
-                    ui.painter().circle_filled(rect.center(), 5.0, dot);
-                    if ui.selectable_label(i == self.sel, &game.name).clicked() {
-                        pick = Some(i);
-                    }
-                });
-            }
+        egui::Panel::left("games")
+            .min_size(180.0)
+            .default_size(196.0)
+            .frame(egui::Frame::new().fill(theme::SURFACE).inner_margin(egui::Margin::same(12)))
+            .show(root, |ui| {
+            let pick = self.games_list(ui);
             if let Some(i) = pick {
                 self.sel = i;
                 self.settings = false;
@@ -438,113 +433,6 @@ impl App {
             });
             ui.label(RichText::new("Updates: use Check for updates at the bottom left.").weak().small());
         });
-    }
-
-    fn header(&mut self, ui: &mut egui::Ui, game: &Game) {
-        let lines = self.snapshot();
-        let loop_on = procs::is_running(&lines, "loop.ps1", &game.path);
-        let planner_on = procs::is_running(&lines, "refill.ps1", &game.path);
-        let stopping = procs::stop_file_exists(&game.path);
-        let idle = self.log.lines().last().map(|l| l.contains("no open tasks")).unwrap_or(false);
-
-        ui.horizontal(|ui| {
-            ui.label(RichText::new(&game.name).size(22.0).strong());
-            ui.label(RichText::new(&game.path).weak());
-        });
-        ui.add_space(2.0);
-        ui.horizontal(|ui| {
-            let (text, ok, warn) = if loop_on && stopping {
-                ("AI loop: stopping after this task", false, true)
-            } else if loop_on && idle {
-                ("AI loop: waiting for tasks", true, false)
-            } else if loop_on {
-                ("AI loop: working on a task", true, false)
-            } else {
-                ("AI loop: stopped", false, false)
-            };
-            status_chip(ui, text, ok, warn);
-            status_chip(ui, if planner_on { "Planner: on" } else { "Planner: off" }, planner_on, false);
-            let review_on = procs::is_running(&lines, "reviewer.ps1", &game.path);
-            let qa_on = procs::is_running(&lines, "qa.ps1", &game.path);
-            status_chip(ui, if review_on { "Reviewer: on" } else { "Reviewer: off" }, review_on, false);
-            status_chip(ui, if qa_on { "QA: on" } else { "QA: off" }, qa_on, false);
-        });
-        ui.add_space(4.0);
-        ui.horizontal(|ui| {
-            stat_card(ui, "Open", self.tasks.open.len().to_string(), Color32::LIGHT_GRAY);
-            stat_card(ui, "Done", self.tasks.done.to_string(), GREEN);
-            let bc = if self.tasks.blocked.is_empty() { Color32::LIGHT_GRAY } else { Color32::from_rgb(220, 80, 80) };
-            stat_card(ui, "Blocked", self.tasks.blocked.len().to_string(), bc);
-            ui.add_space(8.0);
-            ui.vertical(|ui| {
-                ui.horizontal(|ui| {
-                    if ui.add(egui::Button::new(RichText::new("Start").strong()).fill(Color32::from_rgb(30, 90, 58))).clicked() {
-                        self.start_game(game);
-                    }
-                    if ui.add(egui::Button::new("Stop after task").fill(Color32::from_rgb(90, 42, 42))).clicked() {
-                        self.msg = match procs::request_stop(&game.path) {
-                            Ok(()) => "Stop requested, the loop ends after the current task".to_string(),
-                            Err(e) => format!("Could not stop: {e}"),
-                        };
-                    }
-                });
-                ui.horizontal(|ui| {
-                    if ui.small_button("Open folder").clicked() {
-                        procs::open_folder(&game.path);
-                    }
-                });
-            });
-        });
-        self.msg_bar(ui);
-        ui.add_space(6.0);
-        ui.horizontal(|ui| {
-            ui.selectable_value(&mut self.tab, Tab::Tasks, "Tasks");
-            ui.selectable_value(&mut self.tab, Tab::Stats, "Performance");
-            ui.selectable_value(&mut self.tab, Tab::Quality, "Quality");
-            ui.selectable_value(&mut self.tab, Tab::Log, "Log");
-            ui.selectable_value(&mut self.tab, Tab::Setup, "Game files");
-        });
-        ui.separator();
-    }
-
-    fn tab_tasks(&mut self, ui: &mut egui::Ui, game: &Game) {
-        ui.horizontal(|ui| {
-            ui.add(
-                egui::TextEdit::singleline(&mut self.new_task)
-                    .hint_text("Describe a new task for the AI")
-                    .desired_width(ui.available_width() - 90.0),
-            );
-            if ui.button("Add task").clicked() && !self.new_task.trim().is_empty() {
-                self.msg = match tasks::add(Path::new(&game.path), &self.new_task) {
-                    Ok(()) => "Task added".to_string(),
-                    Err(e) => format!("Could not add: {e}"),
-                };
-                self.new_task.clear();
-                self.refresh();
-            }
-        });
-        ui.add_space(6.0);
-        {
-            if !self.tasks.blocked.is_empty() {
-                ui.label(RichText::new("Blocked").color(RED).strong());
-                for t in &self.tasks.blocked {
-                    ui.label(RichText::new(short(t)).color(RED)).on_hover_text(t);
-                }
-                ui.add_space(6.0);
-            }
-            ui.label(RichText::new(format!("Open ({})", self.tasks.open.len())).strong());
-            for t in self.tasks.open.iter().take(60) {
-                ui.label(short(t)).on_hover_text(t);
-            }
-            if self.tasks.open.len() > 60 {
-                ui.label(format!("... and {} more", self.tasks.open.len() - 60));
-            }
-            ui.add_space(6.0);
-            ui.label(RichText::new("Recently done").strong());
-            for t in self.tasks.recent_done.iter().rev() {
-                ui.label(RichText::new(short(t)).weak()).on_hover_text(t);
-            }
-        }
     }
 
     fn tab_log(&mut self, ui: &mut egui::Ui) {
@@ -749,127 +637,6 @@ impl App {
             ui.add_space(4.0);
             ui.label(RichText::new("Bigger models write better code but are slower. A 6 GB graphics card runs 7B to 14B models fastest.").weak().small());
         });
-    }
-
-    fn tab_stats(&mut self, ui: &mut egui::Ui, game: &Game) {
-        page_intro(ui, "Performance", "How fast the AI works and how hard it uses your computer.");
-        if self.perf_for != game.path || self.perf_time.elapsed() > Duration::from_secs(20) {
-            if self.perf_for != game.path {
-                if let Ok(mut p) = self.perf.lock() {
-                    *p = None;
-                }
-            }
-            self.perf_for = game.path.clone();
-            self.perf_time = Instant::now();
-            let shared = self.perf.clone();
-            let path = game.path.clone();
-            std::thread::spawn(move || {
-                let r = stats::load(&path);
-                if let Ok(mut p) = shared.lock() {
-                    *p = r;
-                }
-            });
-        }
-        let Some(s) = self.perf.lock().ok().and_then(|g| g.clone()) else {
-            ui.label(RichText::new("Reading the git history...").color(ORANGE));
-            return;
-        };
-        let open = self.tasks.open.len() as f32;
-        ui.horizontal_wrapped(|ui| {
-            stat_card(ui, "Done today", s.done_today.to_string(), GREEN);
-            stat_card(ui, "Done, last 7 days", s.done_7.to_string(), GREEN);
-            let sp = s.success_pct.map(|p| format!("{p:.0}%")).unwrap_or("-".into());
-            stat_card(ui, "Success rate, 30 days", sp, GREEN);
-            let blocked_col = if s.blocked_7 > 0 { ORANGE } else { GREEN };
-            stat_card(ui, "Blocked, last 7 days", s.blocked_7.to_string(), blocked_col);
-            let avg = s.avg_min.map(|m| format!("{m:.1} min")).unwrap_or("-".into());
-            stat_card(ui, "Average per task", avg, Color32::LIGHT_GRAY);
-            stat_card(ui, "Total done", s.total_done.to_string(), Color32::LIGHT_GRAY);
-        });
-        ui.add_space(6.0);
-        if let Some(m) = s.avg_min {
-            if open > 0.0 {
-                let hours = open * m / 60.0;
-                ui.label(format!("Open tasks ({}) will take about {:.1} hours at this pace.", open as u32, hours));
-            }
-        }
-        ui.add_space(6.0);
-        ui.label(RichText::new("Computer use right now").strong());
-        match self.live.lock().ok().and_then(|g| *g) {
-            Some(m) if metrics::now() - m.ts < 60 => {
-                gauge(ui, "Memory", m.ram_used as f32 / 1024.0, m.ram_total as f32 / 1024.0, "GB");
-                gauge(ui, "Ollama", m.ollama as f32 / 1024.0, m.ram_total as f32 / 1024.0, "GB");
-                if m.gpu >= 0 {
-                    gauge(ui, "GPU", m.gpu as f32, 100.0, "%");
-                    gauge(ui, "GPU memory", m.vram as f32 / 1024.0, m.vram_total as f32 / 1024.0, "GB");
-                } else {
-                    ui.label(RichText::new("No NVIDIA GPU found (nvidia-smi missing), GPU use not shown.").weak());
-                }
-            }
-            _ => {
-                ui.label(RichText::new("Shown while the AI loop is running and this app is open.").weak());
-            }
-        }
-        ui.horizontal_wrapped(|ui| {
-            let f = |v: Option<f32>, unit: &str| v.map(|x| format!("{x:.1} {unit}")).unwrap_or("-".into());
-            stat_card(ui, "Avg memory per task", f(s.avg_ram_gb, "GB"), Color32::LIGHT_GRAY);
-            stat_card(ui, "Avg GPU per task", f(s.avg_gpu, "%"), Color32::LIGHT_GRAY);
-            stat_card(ui, "Peak GPU memory", f(s.peak_vram_gb, "GB"), Color32::LIGHT_GRAY);
-        });
-        ui.add_space(6.0);
-        ui.label(RichText::new("Last 15 tasks").strong());
-        egui::Grid::new("task_rows").striped(true).spacing([14.0, 3.0]).show(ui, |ui| {
-            for h in ["Task", "Time", "Memory", "GPU", "GPU mem", "Result"] {
-                ui.label(RichText::new(h).weak());
-            }
-            ui.end_row();
-            for r in &s.rows {
-                let name: String = r.subject.chars().take(46).collect();
-                ui.label(name);
-                ui.label(r.minutes.map(|m| format!("{m:.1} min")).unwrap_or("-".into()));
-                ui.label(r.ram_avg_gb.map(|g| format!("{g:.1} GB")).unwrap_or("-".into()));
-                ui.label(r.gpu_avg.map(|g| format!("{g:.0}%")).unwrap_or("-".into()));
-                ui.label(r.vram_peak_gb.map(|g| format!("{g:.1} GB")).unwrap_or("-".into()));
-                if r.ok {
-                    ui.label(RichText::new("done").color(GREEN));
-                } else {
-                    ui.label(RichText::new("blocked").color(Color32::from_rgb(220, 80, 80)));
-                }
-                ui.end_row();
-            }
-        });
-        ui.label(RichText::new("Time is since the previous task finished. Memory and GPU are only recorded while this app is open.").weak());
-        ui.add_space(6.0);
-        ui.label(RichText::new("Last 14 days (green = done, red = blocked)").strong());
-        let max = s.days.iter().map(|d| d.1 + d.2).max().unwrap_or(1).max(1) as f32;
-        let (rect, _) = ui.allocate_exact_size(egui::vec2(ui.available_width().min(560.0), 130.0), egui::Sense::hover());
-        let painter = ui.painter_at(rect);
-        let n = s.days.len().max(1) as f32;
-        let slot = rect.width() / n;
-        for (i, (date, done, blocked)) in s.days.iter().enumerate() {
-            let x = rect.left() + i as f32 * slot + slot * 0.15;
-            let w = slot * 0.7;
-            let h_done = (*done as f32 / max) * (rect.height() - 22.0);
-            let h_block = (*blocked as f32 / max) * (rect.height() - 22.0);
-            let base = rect.bottom() - 16.0;
-            painter.rect_filled(egui::Rect::from_min_max(egui::pos2(x, base - h_done), egui::pos2(x + w, base)), 2.0, GREEN);
-            painter.rect_filled(
-                egui::Rect::from_min_max(egui::pos2(x, base - h_done - h_block), egui::pos2(x + w, base - h_done)),
-                2.0,
-                Color32::from_rgb(220, 80, 80),
-            );
-            if *done + *blocked > 0 {
-                painter.text(egui::pos2(x + w / 2.0, base - h_done - h_block - 8.0), egui::Align2::CENTER_CENTER, format!("{}", done + blocked), egui::FontId::proportional(11.0), Color32::LIGHT_GRAY);
-            }
-            if i % 2 == 0 {
-                let short = date.get(5..).unwrap_or(date);
-                painter.text(egui::pos2(x + w / 2.0, rect.bottom() - 6.0), egui::Align2::CENTER_CENTER, short, egui::FontId::proportional(10.0), Color32::GRAY);
-            }
-        }
-        ui.add_space(4.0);
-        if !s.first_date.is_empty() {
-            ui.label(RichText::new(format!("Counted from the git history since {} (AI commits only).", s.first_date)).weak());
-        }
     }
 
     fn browse_search(&mut self) {
@@ -1282,18 +1049,14 @@ impl eframe::App for App {
     fn ui(&mut self, root: &mut egui::Ui, _frame: &mut eframe::Frame) {
         if !self.styled {
             self.styled = true;
-            root.ctx().global_style_mut(|st| {
-                st.spacing.item_spacing = egui::vec2(8.0, 6.0);
-                st.spacing.button_padding = egui::vec2(10.0, 5.0);
-                st.spacing.interact_size.y = 26.0;
-            });
+            theme::apply(root.ctx());
         }
         if self.last_refresh.elapsed() > Duration::from_secs(2) {
             self.refresh();
         }
         root.ctx().request_repaint_after(Duration::from_secs(2));
         self.side_panel(root);
-        egui::CentralPanel::default().show(root, |ui| {
+        egui::CentralPanel::default().frame(egui::Frame::new().fill(theme::CANVAS).inner_margin(egui::Margin::same(24))).show(root, |ui| {
             if self.settings {
                 let g = self.cfg.games.get(self.sel).cloned().unwrap_or(Game { name: String::new(), path: String::new() });
                 self.settings_view(ui, &g);
