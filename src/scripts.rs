@@ -30,7 +30,15 @@ pub fn install() {
         let _ = std::fs::write(&review_rules, REVIEW_RULES);
     }
     let rules = home.join("planner_rules.md");
-    if !rules.exists() {
-        let _ = std::fs::write(&rules, RULES);
+    // Rules without the v2 marker are replaced; the old file is kept as planner_rules.old.md.
+    match std::fs::read_to_string(&rules) {
+        Ok(t) if t.contains("planner rules v2") => {}
+        Ok(t) => {
+            let _ = std::fs::write(home.join("planner_rules.old.md"), t);
+            let _ = std::fs::write(&rules, RULES);
+        }
+        Err(_) => {
+            let _ = std::fs::write(&rules, RULES);
+        }
     }
 }

@@ -34,6 +34,7 @@ nav button{flex:1;border:0;border-radius:0;background:none;color:var(--sec);min-
 nav button.on{color:var(--tx)}nav button.on::after{content:"";position:absolute;left:30%;right:30%;top:0;height:3px;background:var(--ok);border-radius:0 0 3px 3px}
 .pill{display:inline-block;background:var(--raised);color:var(--sec);border-radius:99px;font-size:12px;padding:1px 8px;margin-left:6px}
 .cl{display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}.hide{display:none}
+.blk{margin:12px 0}.blk>summary{background:var(--badbg);border:1px solid var(--badbd);color:var(--bad);border-radius:12px;padding:12px 14px;font-size:14px;list-style:none;display:flex;justify-content:space-between;cursor:pointer}.blk>summary span{color:var(--mut);font-size:12px}.blk>.card{margin-top:8px}.one{list-style:none;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}details[open]>.one{display:none}details.t{padding:10px 0}
 </style></head><body>
 <h1>AI Game Builder</h1>
 <div class="sub" id="subtitle">Control your games from here</div>
@@ -96,8 +97,8 @@ function draw(){if(!S)return;let h='';
  if(T=='tasks'){h='';const cur=S.games[S.sel]||{};
   if(cur.loop&&!cur.idle&&S.open.length)h+=`<h2 style="margin-top:6px">Working on</h2><div class="card" style="border-color:var(--ok)"><div class="t"><div class="cl" style="-webkit-line-clamp:5">${esc(S.open[0])}</div><div class="mut" style="margin-top:8px"><b style="color:var(--ok)">${esc(S.stage||'Working')}</b>${cur.quiet!=null?' · last activity '+(cur.quiet<1?'just now':cur.quiet+' min ago'):''}</div><div class="mut" style="margin-top:4px;word-break:break-word;font-family:monospace">${esc(S.last_line||'')}</div></div></div>`;
   h+=`<div class="add"><input id="nt" placeholder="New task for the AI"><button class="go" onclick="addTask()">Add task</button></div>`;
-  if(S.blocked.length)h+=`<div class="banner bad">${S.blocked.length} task${S.blocked.length>1?'s need':' needs'} your help</div><div class="card">`+S.blocked.map(t=>`<div class="t bad"><div class="cl">${esc(t)}</div></div>`).join('')+`</div>`;
-  h+=`<h2>Open<span class="pill">${S.open.length}</span></h2><div class="card">`+(S.open.length?S.open.slice(0,40).map(t=>`<div class="t"><div class="cl">${esc(t)}</div></div>`).join(''):`<div class="t done">No open tasks. Add one above, or let the planner write them.</div>`)+`</div>`;
+  if(S.blocked.length)h+=`<details class="blk"><summary>${S.blocked.length} task${S.blocked.length>1?'s need':' needs'} your help<span>Tap to show</span></summary><div class="card">`+S.blocked.map(t=>`<details class="t bad"><summary class="one">${esc(t)}</summary><div style="margin-top:6px">${esc(t)}</div></details>`).join('')+`</div></details>`;
+  h+=`<h2>Open<span class="pill">${S.open.length}</span></h2><div class="card">`+(S.open.length?S.open.slice(0,40).map(t=>`<div class="t"><div class="cl" style="-webkit-line-clamp:2">${esc(t)}</div></div>`).join(''):`<div class="t done">No open tasks. Add one above, or let the planner write them.</div>`)+`</div>`;
   h+=`<h2>Recently done</h2><div class="card">`+(S.recent.length?S.recent.map(t=>`<div class="t done"><div class="cl">${esc(t)}</div></div>`).join(''):`<div class="t done">Nothing finished yet.</div>`)+`</div>`}
  if(T=='perf'){const p=S.perf||{};const m=S.live;h=`<h2 style="margin-top:6px">Computer use</h2>`;
   if(m){const b=(n,v,mx,u)=>`<div class="tile"><span>${n}</span><b style="font-size:20px">${v.toFixed(1)} / ${mx.toFixed(0)} ${u}</b><div class="bar"><i style="width:${Math.min(100,v/mx*100)}%"></i></div></div>`;
