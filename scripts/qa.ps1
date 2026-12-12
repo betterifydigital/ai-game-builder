@@ -33,6 +33,17 @@ function ErrorLines([string]$text) {
   return $res
 }
 
+# Optional: an AI turns a raw error into one clear fix task. Returns "" when it gives nothing usable.
+function AiFixTask([string]$prov, $f, [string[]]$files) {
+  $code = ""
+  foreach ($x in $files) { $p = "$Project\$x"; if (Test-Path $p) { $c = (Get-Content $p -Raw); if ($c.Length -gt 6000) { $c = $c.Substring(0, 6000) }; $code += "`n--- $x ---`n$c" } }
+  $prompt = "A Godot 4 game failed its automatic check.`nProblem ($($f.kind) $($f.name)): $($f.detail)`nFiles:$code`n`nWrite ONE task for a small AI that edits 1 or 2 files. Reply with exactly one line and nothing else:`n- [ ] what to change, naming the function and the fix FILES: " + ($files -join ", ")
+  $r = AskProvider $prov $Project $prompt
+  if ($r.code -ne 0) { return "" }
+  foreach ($l in ($r.out -split "`r?`n")) { $l = $l.Trim(); if (ValidTask $l $Project) { return $l } }
+  return ""
+}
+
 function FirstRes([string]$text) { if ($text -match 'res://([^\s:"'']+\.gd)') { return $Matches[1] }; return "" }
 
 while ($true) {
@@ -97,7 +108,10 @@ while ($true) {
     elseif ($mod) { $files += $mod }
     $files = @($files | Where-Object { $_ -and (Test-Path "$Project\$_") } | Select-Object -Unique | Select-Object -First 2)
     if ($files.Count -eq 0) { AgentLog "qa.log" "failure without a known file: $short"; continue }
-    $line = "- [ ] QA fix ($($f.kind) $($f.name)): $short. Make this pass without changing what the feature does. FILES: " + ($files -join ", ")
+    $line = ""
+    $qaProv = [string]$s.qa_ai; if ($qaProv -eq 'same') { $qaProv = PlannerProvider }
+    if ($qaProv -ne 'none' -and $qaProv -ne 'off' -and $qaProv) { $line = AiFixTask $qaProv $f $files }
+    if (-not $line) { $line = "- [ ] QA fix ($($f.kind) $($f.name)): $short. Make this pass without changing what the feature does. FILES: " + ($files -join ", ")
     $sig = "QA fix ($($f.kind) $($f.name)): " + $short.Substring(0, [Math]::Min(60, $short.Length))
     if (($cur | Where-Object { $_.StartsWith('- [ ] ') -and $_.Contains($sig) }).Count -gt 0) { continue }
     if (ValidTask $line $Project) { $new += $line }

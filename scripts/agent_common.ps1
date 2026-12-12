@@ -16,15 +16,31 @@ function CountToday([string]$f) { if (Test-Path $f) { $p = (Get-Content $f -Raw)
 function BumpToday([string]$f) { Set-Content $f ("{0} {1}" -f (Today), ((CountToday $f) + 1)) }
 
 function AgentSettings {
-  $s = [pscustomobject]@{ reviewer_provider = 'same'; review_every = 3; review_max_per_day = 40; qa_on = $true }
+  $s = [pscustomobject]@{ reviewer_provider = 'same'; review_every = 3; review_max_per_day = 40; qa_on = $true; qa_ai = 'none'; local_model = '' }
   $c = ReadJson "$script:Here\agents.json"
   if ($c) { foreach ($n in @($s.PSObject.Properties.Name)) { if ($null -ne $c.$n) { $s.$n = $c.$n } } }
   return $s
 }
 function PlannerProvider { $c = ReadJson "$script:Here\planner.json"; if ($c -and $c.provider) { return [string]$c.provider }; return 'claude' }
 
-# Asks Claude Code or Codex in read-only mode. Returns @{ out; code }.
+# The local model: the one typed in settings, else the one the game's loop.ps1 uses.
+function LocalModel([string]$Project) {
+  $s = AgentSettings
+  if ($s.local_model) { return [string]$s.local_model }
+  $f = "$Project\loop.ps1"
+  if (Test-Path $f) { $t = Get-Content $f -Raw; if ($t -match 'ollama_chat/([^\s"'']+)') { return $Matches[1] } }
+  return 'qwen3-coder:30b'
+}
+
+# Asks the local Ollama model, Claude Code or Codex (the last two read-only). Returns @{ out; code }.
 function AskProvider([string]$prov, [string]$Project, [string]$prompt) {
+  if ($prov -eq 'local') {
+    $body = @{ model = (LocalModel $Project); prompt = $prompt; stream = $false; options = @{ num_ctx = 16384; temperature = 0.2 } } | ConvertTo-Json -Depth 4
+    try {
+      $r = Invoke-RestMethod -Uri 'http://localhost:11434/api/generate' -Method Post -Body ([Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'application/json' -TimeoutSec 1500
+      return @{ out = [string]$r.response; code = 0 }
+    } catch { return @{ out = ("Ollama did not answer: " + $_.Exception.Message); code = 1 } }
+  }
   Push-Location $Project
   if ($prov -eq 'codex') { $out = ($prompt | & codex exec --sandbox read-only - 2>&1 | Out-String) }
   else { $out = ($prompt | & claude -p --allowedTools "Read,Glob,Grep" --max-turns 30 2>&1 | Out-String) }

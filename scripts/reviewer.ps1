@@ -37,7 +37,8 @@ while ($true) {
   if ((CountToday $cntF) -ge [int]$s.review_max_per_day) { AgentLog "review.log" "daily limit reached"; Start-Sleep 1800; continue }
 
   $diff = (git -C $Project diff $last $head -- . ':(exclude)assets' ':(exclude)*.import' ':(exclude)*.uid' 2>$null | Out-String)
-  if ($diff.Length -gt 60000) { $diff = $diff.Substring(0, 60000) + "`n[diff cut here, it was longer]" }
+  $cap = 60000; if ($prov -eq 'local') { $cap = 18000 }
+  if ($diff.Length -gt $cap) { $diff = $diff.Substring(0, $cap) + "`n[diff cut here, it was longer]" }
   $rules = (Get-Content "$Here\review_rules.md" -Raw).Replace('{N}', '4')
   $prompt = $rules + "`n`nCommits:`n" + ($ai -join "`n") + "`n`nChanges:`n" + $diff
   AgentLog "review.log" "reviewing $($ai.Count) AI commits with $prov"

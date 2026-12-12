@@ -119,14 +119,15 @@ impl App {
     pub(super) fn tab_agent_settings(&mut self, ui: &mut egui::Ui, _game: &Game) {
         page_intro(ui, "Reviewer & QA", "Settings for the two helpers. They apply to all games and are read again every round, no restart needed.");
         section(ui, "Reviewer", |ui| {
-            ui.label("Which AI reads the work (it is read-only, it never edits your game):");
+            ui.label("Which AI reads the work (it never edits your game):");
             ui.horizontal(|ui| {
                 ui.radio_value(&mut self.agent_settings.reviewer_provider, "same".to_string(), "Same as planner");
+                ui.radio_value(&mut self.agent_settings.reviewer_provider, "local".to_string(), "Local AI (Ollama)");
                 ui.radio_value(&mut self.agent_settings.reviewer_provider, "claude".to_string(), "Claude Code");
                 ui.radio_value(&mut self.agent_settings.reviewer_provider, "codex".to_string(), "Codex (ChatGPT)");
                 ui.radio_value(&mut self.agent_settings.reviewer_provider, "off".to_string(), "Off");
             });
-            ui.label(RichText::new("It uses the login you set up under Planner AI.").weak().small());
+            ui.label(RichText::new("Claude Code and Codex use the login from Planner AI. The local AI is free and unlimited but reads less at a time.").weak().small());
             ui.add_space(6.0);
             egui::Grid::new("agent_limits").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
                 ui.label("Review after this many new AI commits");
@@ -140,7 +141,20 @@ impl App {
         });
         section(ui, "QA", |ui| {
             ui.checkbox(&mut self.agent_settings.qa_on, "Test the game after new work");
-            ui.label(RichText::new("QA starts the game without a window, runs every tools/test_*.gd file and adds a fix task for each error. It uses no AI and has no limit. It needs Godot (see Task AI).").weak().small());
+            ui.label(RichText::new("QA starts the game without a window, runs every tools/test_*.gd file and adds a fix task for each error. It needs Godot (see Task AI).").weak().small());
+            ui.add_space(6.0);
+            ui.label("AI that writes the fix tasks (without one, tasks use the plain error text):");
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut self.agent_settings.qa_ai, "none".to_string(), "None");
+                ui.radio_value(&mut self.agent_settings.qa_ai, "same".to_string(), "Same as planner");
+                ui.radio_value(&mut self.agent_settings.qa_ai, "local".to_string(), "Local AI (Ollama)");
+                ui.radio_value(&mut self.agent_settings.qa_ai, "claude".to_string(), "Claude Code");
+                ui.radio_value(&mut self.agent_settings.qa_ai, "codex".to_string(), "Codex (ChatGPT)");
+            });
+        });
+        section(ui, "Local AI model", |ui| {
+            ui.add(egui::TextEdit::singleline(&mut self.agent_settings.local_model).hint_text("empty = same model as the game's AI loop").desired_width(300.0));
+            ui.label(RichText::new("Used when Reviewer or QA is set to Local AI. A different model than the loop's makes your graphics card swap models, which is slow.").weak().small());
         });
         if ui.button("Save").clicked() {
             self.msg = match agents::save(&self.agent_settings) {
