@@ -55,6 +55,7 @@ fn main() -> eframe::Result {
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
             .with_inner_size([1000.0, 650.0])
+            .with_min_inner_size([860.0, 600.0])
             .with_title("AI Game Builder")
             .with_icon(app_icon()),
         ..Default::default()
