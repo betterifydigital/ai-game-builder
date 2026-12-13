@@ -6,7 +6,8 @@ const REFILL: &str = include_str!("../scripts/refill.ps1");
 const RULES: &str = include_str!("../scripts/planner_rules.md");
 
 // Always rewritten at startup so an app update also updates the agents.
-const ALWAYS: [(&str, &str); 3] = [
+const ALWAYS: [(&str, &str); 4] = [
+    ("fixer.ps1", include_str!("../scripts/fixer.ps1")),
     ("agent_common.ps1", include_str!("../scripts/agent_common.ps1")),
     ("reviewer.ps1", include_str!("../scripts/reviewer.ps1")),
     ("qa.ps1", include_str!("../scripts/qa.ps1")),
@@ -30,9 +31,9 @@ pub fn install() {
         let _ = std::fs::write(&review_rules, REVIEW_RULES);
     }
     let rules = home.join("planner_rules.md");
-    // Rules without the v3 marker are replaced; the old file is kept as planner_rules.old.md.
+    // Rules without the v4 marker are replaced; the old file is kept as planner_rules.old.md.
     match std::fs::read_to_string(&rules) {
-        Ok(t) if t.contains("planner rules v3") => {}
+        Ok(t) if t.contains("planner rules v4") => {}
         Ok(t) => {
             let _ = std::fs::write(home.join("planner_rules.old.md"), t);
             let _ = std::fs::write(&rules, RULES);

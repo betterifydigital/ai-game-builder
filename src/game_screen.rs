@@ -241,6 +241,15 @@ impl App {
                 ui.label(RichText::new("Blocked").strong().color(RED_TEXT));
                 theme::pill(ui, &self.tasks.blocked.len().to_string(), SECONDARY, theme::RAISED);
                 ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    let fixing = crate::fixer::running();
+                    ui.add_enabled_ui(!fixing, |ui| {
+                        if theme::secondary_button(ui, "Fix with Claude").on_hover_text("Claude Haiku repairs the blocked tasks (not tests). The loop pauses meanwhile and restarts after.").clicked() {
+                            self.msg = match crate::fixer::start(&game.path) {
+                                Ok(()) => "Claude will fix the blocked tasks as soon as the loop finishes its current task.".to_string(),
+                                Err(e) => e,
+                            };
+                        }
+                    });
                     if theme::secondary_button(ui, "Retry blocked").clicked() {
                         self.msg = match tasks::retry_blocked(Path::new(&game.path)) {
                             Ok((r, p)) => format!("{r} tasks reopened. {p} scene tests parked in parked-tasks.md (TASKS.md was backed up first)."),
@@ -251,6 +260,10 @@ impl App {
                     ui.label(RichText::new("Needs your help").size(12.0).color(MUTED));
                 });
             });
+            let fix_text = crate::fixer::status_text(&game.path);
+            if !fix_text.is_empty() {
+                ui.label(RichText::new(format!("Claude: {fix_text}")).size(12.0).color(MUTED));
+            }
             theme::card(ui, RED_BG, Color32::from_rgb(0x5A, 0x2E, 0x32), |ui| {
                 let n = self.tasks.blocked.len();
                 for (i, t) in self.tasks.blocked.iter().enumerate() {

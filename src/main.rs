@@ -5,6 +5,7 @@ mod agents;
 mod browse;
 mod companion;
 mod config;
+mod fixer;
 mod localai;
 mod logs;
 mod metrics;
