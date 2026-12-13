@@ -2,7 +2,7 @@
 use crate::config::{self, Config, Game};
 use crate::procs::{self, Lines};
 use crate::tasks::{self, TaskInfo};
-use crate::{agents, companion, browse, metrics, stats, localai, logs, planner, scripts, setup, update};
+use crate::{agents, companion, browse, metrics, roles, stats, localai, logs, planner, scripts, setup, update};
 use eframe::egui::{self, Color32, RichText};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -47,6 +47,7 @@ pub struct App {
     planner: planner::PlannerSettings,
     planner_installed: bool,
     agent_settings: agents::AgentSettings,
+    roles: roles::Roles,
     agent_data: agents_page::AgentData,
     ai_checks: Arc<Mutex<Option<Vec<localai::Check>>>>,
     ai_checked_for: String,
@@ -134,6 +135,7 @@ impl App {
             planner: planner::load(),
             planner_installed: true,
             agent_settings: agents::load(),
+            roles: roles::load(),
             agent_data: agents_page::AgentData::default(),
             ai_checks: Arc::new(Mutex::new(None)),
             ai_checked_for: String::new(),
@@ -424,7 +426,7 @@ impl App {
         let items = [
             (Tab::LocalAi, "Task AI", None),
             (Tab::Planner, "Planner AI", None),
-            (Tab::Agents, "Reviewer & QA", None),
+            (Tab::Agents, "AI team", None),
             (Tab::Phone, "Phone", None),
             (Tab::About, "About", None),
         ];

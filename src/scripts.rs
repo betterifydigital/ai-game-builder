@@ -6,8 +6,10 @@ const REFILL: &str = include_str!("../scripts/refill.ps1");
 const RULES: &str = include_str!("../scripts/planner_rules.md");
 
 // Always rewritten at startup so an app update also updates the agents.
-const ALWAYS: [(&str, &str); 4] = [
+const ALWAYS: [(&str, &str); 6] = [
     ("fixer.ps1", include_str!("../scripts/fixer.ps1")),
+    ("claude_common.ps1", include_str!("../scripts/claude_common.ps1")),
+    ("claude_loop.ps1", include_str!("../scripts/claude_loop.ps1")),
     ("agent_common.ps1", include_str!("../scripts/agent_common.ps1")),
     ("reviewer.ps1", include_str!("../scripts/reviewer.ps1")),
     ("qa.ps1", include_str!("../scripts/qa.ps1")),

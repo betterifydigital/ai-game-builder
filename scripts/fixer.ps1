@@ -3,6 +3,7 @@ param([Parameter(Mandatory=$true)][string]$Project, [int]$MaxGroups = 12)
 # The loop is stopped while this runs (the app does that). Blocked tasks of the same file are fixed together.
 # Test tasks (tools/test_*) are skipped. Every fix is checked by loading the project in Godot.
 . "$PSScriptRoot\agent_common.ps1"
+. "$PSScriptRoot\claude_common.ps1"
 $key = ProjectKey $Project
 $statF = "$Here\fixer_$key.json"
 function Status([string]$state, [string]$text, [int]$ok, [int]$bad, [int]$total) {
@@ -39,72 +40,7 @@ if ($dirty.Count -gt 0) {
   Say "working tree was not clean, saved with git stash"
 }
 
-$godot = $null
-foreach ($d in @('C:\Tools\Godot')) {
-  if (Test-Path $d) {
-    $godot = Get-ChildItem $d -Recurse -Filter '*console*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
-    if (-not $godot) { $godot = Get-ChildItem $d -Recurse -Filter 'Godot*.exe' -ErrorAction SilentlyContinue | Select-Object -First 1 }
-  }
-}
-
-function GodotErrors([string[]]$names) {
-  if (-not $godot) { return '' }
-  $o = "$env:TEMP\fixer_godot_out.txt"; $e = "$env:TEMP\fixer_godot_err.txt"
-  $p = Start-Process -FilePath $godot.FullName -ArgumentList @('--headless', '--path', "`"$Project`"", '--quit-after', '3') -RedirectStandardOutput $o -RedirectStandardError $e -PassThru -WindowStyle Hidden
-  if (-not $p.WaitForExit(120000)) { try { $p.Kill() } catch { } }
-  $text = ''
-  foreach ($f in @($o, $e)) { if (Test-Path $f) { $text += (Get-Content $f -Raw -ErrorAction SilentlyContinue) + "`n" } }
-  $bad = @()
-  foreach ($l in ($text -split "`r?`n")) {
-    if ($l -notmatch 'SCRIPT ERROR|Parse Error|ERROR:|Failed to load|Parse error') { continue }
-    foreach ($n in $names) { if ($l -like "*$n*") { $bad += $l.Trim(); break } }
-  }
-  return (($bad | Select-Object -First 12) -join "`n")
-}
-
-$usageF = "$Here\claude_usage_$key.json"
-function AddUsage([double]$in, [double]$out, [double]$cost) {
-  $u = ReadJson $usageF
-  $day = Today
-  $t = [ordered]@{ day = $day; today_in = 0; today_out = 0; total_in = 0; total_out = 0; total_cost = 0.0; runs = 0 }
-  if ($u) {
-    foreach ($p in @('total_in', 'total_out', 'total_cost', 'runs')) { if ($null -ne $u.$p) { $t[$p] = $u.$p } }
-    if ($u.day -eq $day) { $t.today_in = [double]$u.today_in; $t.today_out = [double]$u.today_out }
-  }
-  $t.today_in += $in; $t.today_out += $out; $t.total_in += $in; $t.total_out += $out; $t.total_cost += $cost; $t.runs += 1
-  WriteJson $usageF $t
-  # One row per task and model, so the Performance tab can show tokens per task.
-  $rowsF = "$Here\claude_tasks_$key.json"
-  $rows = @(); $old = ReadJson $rowsF; if ($old) { $rows = @($old) }
-  $hit = $rows | Where-Object { $_.task -eq $script:CurTask -and $_.model -eq 'claude-haiku' } | Select-Object -First 1
-  $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
-  if ($hit) { $hit.tin += $in; $hit.tout += $out; $hit.cost += $cost; $hit.ts = $ts }
-  else { $rows += [pscustomobject]@{ task = $script:CurTask; model = 'claude-haiku'; tin = $in; tout = $out; cost = $cost; ts = $ts } }
-  $rows = @($rows | Sort-Object ts -Descending | Select-Object -First 300)
-  WriteJson $rowsF $rows
-}
-$script:CurTask = ''
-
-
-function RunClaude([string]$prompt) {
-  Push-Location $Project
-  $raw = ($prompt | & claude -p --model haiku --output-format json --allowedTools "Read,Glob,Grep,Edit,Write" --max-turns 40 2>&1 | Out-String)
-  $code = $LASTEXITCODE
-  Pop-Location
-  $out = $raw
-  try {
-    $i = $raw.IndexOf('{')
-    if ($i -ge 0) {
-      $j = $raw.Substring($i) | ConvertFrom-Json
-      if ($null -ne $j.result) { $out = [string]$j.result }
-      if ($j.usage) {
-        $in = [double]$j.usage.input_tokens + [double]$j.usage.cache_creation_input_tokens + [double]$j.usage.cache_read_input_tokens
-        AddUsage $in ([double]$j.usage.output_tokens) ([double]$j.total_cost_usd)
-      }
-    }
-  } catch { }
-  return @{ out = $out; code = $code }
-}
+$fixModel = SafeModel ((RoleSettings).builder_model) 'haiku'
 
 $ok = 0; $bad = 0; $n = 0
 foreach ($k in ($keys | Select-Object -First $total)) {
@@ -129,7 +65,7 @@ Rules:
 - Do not run commands.
 End your reply with one line: RESULT: DONE
 "@
-  $r = RunClaude $prompt
+  $r = RunClaude $prompt $fixModel
   if ($r.code -ne 0 -or $r.out -notmatch 'RESULT:\s*DONE') {
     $snip = $r.out.Substring(0, [Math]::Min(300, $r.out.Length))
     Say "claude problem, code $($r.code): $snip"
@@ -152,7 +88,7 @@ End your reply with one line: RESULT: DONE
   $err = GodotErrors $names
   if ($err) {
     Say "godot errors after first try: $err"
-    $r2 = RunClaude ("Godot reports these errors in the files you changed. Fix them in the same files only, change nothing else, do not run commands. End with RESULT: DONE`n`n" + $err)
+    $r2 = RunClaude ("Godot reports these errors in the files you changed. Fix them in the same files only, change nothing else, do not run commands. End with RESULT: DONE`n`n" + $err) $fixModel
     $err = GodotErrors $names
   }
   if ($err) {

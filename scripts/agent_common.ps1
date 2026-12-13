@@ -21,6 +21,15 @@ function AgentSettings {
   if ($c) { foreach ($n in @($s.PSObject.Properties.Name)) { if ($null -ne $c.$n) { $s.$n = $c.$n } } }
   return $s
 }
+# Which Claude model does which job (roles.json, written by the app): the builder does tasks, the escalation model
+# takes over when the builder fails twice, the supervisor reviews and tests, the director plans.
+function SafeModel([string]$m, [string]$default) { if ($m -match '^[A-Za-z0-9][A-Za-z0-9.\-]*$') { return $m }; return $default }
+function RoleSettings {
+  $s = [pscustomobject]@{ builder = 'claude'; builder_model = 'haiku'; escalate_model = 'sonnet'; supervisor_model = 'sonnet'; director_model = 'opus' }
+  $c = ReadJson "$script:Here\roles.json"
+  if ($c) { foreach ($n in @($s.PSObject.Properties.Name)) { if ($c.$n) { $s.$n = [string]$c.$n } } }
+  return $s
+}
 function PlannerProvider { $c = ReadJson "$script:Here\planner.json"; if ($c -and $c.provider) { return [string]$c.provider }; return 'claude' }
 
 # The local model: the one typed in settings, else the one the game's loop.ps1 uses.
@@ -43,7 +52,7 @@ function AskProvider([string]$prov, [string]$Project, [string]$prompt) {
   }
   Push-Location $Project
   if ($prov -eq 'codex') { $out = ($prompt | & codex exec --sandbox read-only - 2>&1 | Out-String) }
-  else { $out = ($prompt | & claude -p --allowedTools "Read,Glob,Grep" --max-turns 30 2>&1 | Out-String) }
+  else { $model = SafeModel ((RoleSettings).supervisor_model) 'sonnet'; $out = ($prompt | & claude -p --model $model --allowedTools "Read,Glob,Grep" --max-turns 30 2>&1 | Out-String) }
   $code = $LASTEXITCODE
   Pop-Location
   return @{ out = $out; code = $code }

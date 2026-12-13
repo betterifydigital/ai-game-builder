@@ -12,6 +12,7 @@ mod metrics;
 mod pathenv;
 mod planner;
 mod procs;
+mod roles;
 mod scripts;
 mod setup;
 mod stats;

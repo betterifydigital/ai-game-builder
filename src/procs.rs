@@ -106,15 +106,24 @@ pub fn request_stop(path: &str) -> Result<(), String> {
 pub fn start_loop(path: &str) -> Result<(), String> {
     crate::pathenv::refresh();
     let dir = Path::new(path);
-    let script = dir.join("loop.ps1");
+    // With the Claude builder the script comes from the app folder (claude_loop.ps1, found by its name
+    // like loop.ps1); with the local builder it is the game's own loop.ps1.
+    let claude = crate::roles::builder_is_claude();
+    let script = if claude { crate::config::home_dir().join("claude_loop.ps1") } else { dir.join("loop.ps1") };
     if !script.exists() {
-        return Err("loop.ps1 is missing in this game folder (see the Setup tab)".to_string());
+        return Err(if claude {
+            "claude_loop.ps1 is missing in the LocalAI folder, restart the app".to_string()
+        } else {
+            "loop.ps1 is missing in this game folder (see the Setup tab)".to_string()
+        });
     }
     let _ = std::fs::remove_file(dir.join("STOP"));
     let mut cmd = Command::new("powershell.exe");
-    cmd.args(["-ExecutionPolicy", "Bypass", "-File"])
-        .arg(&script)
-        .current_dir(dir);
+    cmd.args(["-ExecutionPolicy", "Bypass", "-File"]).arg(&script);
+    if claude {
+        cmd.args(["-Project", path]);
+    }
+    cmd.current_dir(dir);
     background(&mut cmd)
 }
 

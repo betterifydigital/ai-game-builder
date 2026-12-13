@@ -117,7 +117,47 @@ impl App {
     }
 
     pub(super) fn tab_agent_settings(&mut self, ui: &mut egui::Ui, _game: &Game) {
-        page_intro(ui, "Reviewer & QA", "Settings for the two helpers. They apply to all games and are read again every round, no restart needed.");
+        page_intro(ui, "AI team", "Who builds, who supervises and who directs. Settings apply to all games. The helpers read them again every round, the builder on its next Start.");
+        section(ui, "Team", |ui| {
+            ui.label("Who builds the tasks:");
+            ui.horizontal(|ui| {
+                ui.radio_value(&mut self.roles.builder, "claude".to_string(), "Claude (uses your Claude plan)");
+                ui.radio_value(&mut self.roles.builder, "local".to_string(), "Local AI (the game's loop.ps1, free)");
+            });
+            ui.add_space(6.0);
+            egui::Grid::new("team_models").num_columns(3).spacing([12.0, 8.0]).show(ui, |ui| {
+                let rows: [(&str, &str, usize); 4] = [
+                    ("Builder", "Does each task. Two tries.", 0),
+                    ("Supervisor, second helper", "Takes over a task when the builder failed twice.", 1),
+                    ("Supervisor, reviewer and QA", "Reads the finished work and writes fix tasks.", 2),
+                    ("Director", "Plans the next tasks when the list is empty.", 3),
+                ];
+                for (label, what, idx) in rows {
+                    ui.label(label);
+                    let slot = match idx {
+                        0 => &mut self.roles.builder_model,
+                        1 => &mut self.roles.escalate_model,
+                        2 => &mut self.roles.supervisor_model,
+                        _ => &mut self.roles.director_model,
+                    };
+                    egui::ComboBox::from_id_salt(format!("team_model_{idx}")).selected_text(slot.as_str()).show_ui(ui, |ui| {
+                        for m in roles::MODELS {
+                            ui.selectable_value(slot, m.to_string(), m);
+                        }
+                    });
+                    ui.label(RichText::new(what).weak().small());
+                    ui.end_row();
+                }
+            });
+            ui.label(RichText::new("Suggested: Haiku builds, Sonnet supervises, Opus directs. Opus uses your plan fastest, so it only plans. The Performance tab shows the tokens per model.").weak().small());
+            ui.label(RichText::new("Changing the builder takes effect after you press Stop and then Start.").weak().small());
+            if ui.button("Save team").clicked() {
+                self.msg = match roles::save(&self.roles) {
+                    Ok(()) => "Team saved.".to_string(),
+                    Err(e) => format!("Could not save: {e}"),
+                };
+            }
+        });
         section(ui, "Reviewer", |ui| {
             ui.label("Which AI reads the work (it never edits your game):");
             ui.horizontal(|ui| {

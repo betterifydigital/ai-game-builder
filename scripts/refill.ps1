@@ -2,6 +2,11 @@ param([Parameter(Mandatory=$true)][string]$Project, [int]$Batch = 40, [int]$MaxP
 # Planner: when TASKS.md has no open tasks, ask the chosen AI (Claude Code or Codex) for new tasks.
 # Settings come from planner.json next to this script (provider, batch, max_per_day).
 $ErrorActionPreference = "Continue"
+. "$PSScriptRoot\agent_common.ps1"
+. "$PSScriptRoot\claude_common.ps1"
+$key = ProjectKey $Project
+$script:CurTask = "Director: new tasks"
+$rc = 0
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $here = $PSScriptRoot
 $logf = "$here\refill.log"
@@ -35,9 +40,13 @@ while ($true) {
   if ($prov -eq "codex") {
     $out = ($prompt | & codex exec --sandbox read-only - 2>&1 | Out-String)
   } else {
-    $out = ($prompt | & claude -p --allowedTools "Read,Glob,Grep" --max-turns 40 2>&1 | Out-String)
+    # The director model (Opus by default) comes from roles.json, written by the app.
+    $dm = SafeModel ((RoleSettings).director_model) 'opus'
+    Log "director model: $dm"
+    $r = RunClaude $prompt $dm "Read,Glob,Grep" 40
+    $out = $r.out; $rc = $r.code
   }
-  $code = $LASTEXITCODE
+  if ($prov -eq "codex") { $code = $LASTEXITCODE } else { $code = $rc }
   Pop-Location
   if ($code -ne 0 -or [string]::IsNullOrWhiteSpace($out)) {
     Log ("$prov failed, code $code : " + $out.Substring(0, [Math]::Min(300, $out.Length)))
