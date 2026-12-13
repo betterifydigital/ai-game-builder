@@ -1,12 +1,11 @@
 # AI Game Builder
 
 A small Windows program (written in Rust) that keeps an AI team working on your game
-projects around the clock. The builder is either a **local AI** (free, no usage limits) or
-**Claude** (uses your Claude plan). One window, several games.
+projects around the clock. The whole team is **Claude** (uses your Claude plan). One window, several games.
 
 For each game it shows whether the AI loop is running, the open, done and blocked tasks,
 the live log, and lets you add tasks. A **planner AI** (Claude Code or Codex) writes new
-small tasks whenever the list runs empty, so the work never stops. The local model does
+small tasks whenever the list runs empty, so the work never stops. Haiku does
 the coding; the planner only reads the project and writes task lines.
 
 ## Download
@@ -18,10 +17,9 @@ choose **More info**, then **Run anyway**.
 
 ## What it runs
 
-The app is the control panel. Each game folder needs a `loop.ps1` that does the actual work
-(it asks a local model through Ollama and Aider to do one task, runs your tests, and commits
-only when they pass), plus `HANDOFF.md` (rules for the AI) and `TASKS.md` (the task list).
-The setup tab shows what is missing and can copy those files from a game that already works.
+The app is the control panel. Its Claude builder does one task at a time, checks the game loads in Godot,
+runs your tests and commits only when they pass. Each game folder needs `HANDOFF.md` (rules for the AI)
+and `TASKS.md` (the task list). The setup tab shows what is missing and can copy those files from a game that already works.
 
 Tasks are one line each in `TASKS.md`:
 

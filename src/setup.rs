@@ -14,7 +14,6 @@ pub fn missing(path: &str) -> Vec<&'static str> {
         return out;
     }
     for (name, label) in [
-        ("loop.ps1", "loop.ps1 (the AI loop)"),
         ("HANDOFF.md", "HANDOFF.md (rules for the AI)"),
         ("TASKS.md", "TASKS.md (task list)"),
         (".gitignore", ".gitignore"),
@@ -34,7 +33,7 @@ pub fn install_from(path: &str, source: &str) -> Result<Vec<String>, String> {
         return Err("game folder does not exist".to_string());
     }
     let mut done = Vec::new();
-    for name in ["loop.ps1", "HANDOFF.md"] {
+    for name in ["HANDOFF.md"] {
         if !dir.join(name).exists() && src.join(name).exists() {
             std::fs::copy(src.join(name), dir.join(name)).map_err(|e| e.to_string())?;
             done.push(format!("copied {name}"));

@@ -81,10 +81,8 @@ impl App {
             Some(m) if metrics::now() - m.ts < 60 => {
                 let ram = m.ram_used as f32 / 1024.0;
                 let total = (m.ram_total as f32 / 1024.0).max(0.1);
-                let oll = m.ollama as f32 / 1024.0;
                 let mut tiles: Vec<(String, String, f32, String)> = vec![
                     ("Memory".into(), format!("{ram:.1} / {total:.0} GB"), ram / total, "This computer".into()),
-                    ("Ollama memory".into(), format!("{oll:.1} GB"), oll / total, format!("{:.0}% of computer memory", oll / total * 100.0)),
                 ];
                 if m.gpu >= 0 {
                     let vram = m.vram as f32 / 1024.0;
@@ -113,15 +111,12 @@ impl App {
 
         // Tokens
         theme::section_title(ui, "Tokens");
-        let lt = crate::tokens::local(&game.path);
         let ct = crate::tokens::claude(&game.path);
         let tcols = if avail < 680.0 { 2 } else { 4 };
         let tw = tile_width(avail, tcols);
         let tok: Vec<(&str, String, String, egui::Color32)> = vec![
-            ("Local model today", format!("{} in / {} out", crate::tokens::fmt(lt.today_in), crate::tokens::fmt(lt.today_out)), "Free, runs on this computer".to_string(), TEXT),
-            ("Local model total", format!("{} in / {} out", crate::tokens::fmt(lt.total_in), crate::tokens::fmt(lt.total_out)), "Counted from loop.log".to_string(), TEXT),
-            ("Claude today", format!("{} in / {} out", crate::tokens::fmt(ct.today_in), crate::tokens::fmt(ct.today_out)), "Fix with Claude (Haiku)".to_string(), TEXT),
-            ("Claude total", format!("{} in / {} out", crate::tokens::fmt(ct.total_in), crate::tokens::fmt(ct.total_out)), format!("{} runs, about ${:.2}", ct.runs, ct.total_cost), TEXT),
+            ("Claude today", format!("{} in / {} out", crate::tokens::fmt(ct.today_in), crate::tokens::fmt(ct.today_out)), "All Claude work for this game".to_string(), TEXT),
+            ("Claude total", format!("{} in / {} out", crate::tokens::fmt(ct.total_in), crate::tokens::fmt(ct.total_out)), format!("{} runs, API price about ${:.2}, not billed", ct.runs, ct.total_cost), TEXT),
         ];
         for chunk in tok.chunks(tcols) {
             ui.horizontal(|ui| {

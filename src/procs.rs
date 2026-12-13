@@ -106,23 +106,14 @@ pub fn request_stop(path: &str) -> Result<(), String> {
 pub fn start_loop(path: &str) -> Result<(), String> {
     crate::pathenv::refresh();
     let dir = Path::new(path);
-    // With the Claude builder the script comes from the app folder (claude_loop.ps1, found by its name
-    // like loop.ps1); with the local builder it is the game's own loop.ps1.
-    let claude = crate::roles::builder_is_claude();
-    let script = if claude { crate::config::home_dir().join("claude_loop.ps1") } else { dir.join("loop.ps1") };
+    // The builder is always Claude: claude_loop.ps1 from the app folder (found by its name like loop.ps1).
+    let script = crate::config::home_dir().join("claude_loop.ps1");
     if !script.exists() {
-        return Err(if claude {
-            "claude_loop.ps1 is missing in the LocalAI folder, restart the app".to_string()
-        } else {
-            "loop.ps1 is missing in this game folder (see the Setup tab)".to_string()
-        });
+        return Err("claude_loop.ps1 is missing in the LocalAI folder, restart the app".to_string());
     }
     let _ = std::fs::remove_file(dir.join("STOP"));
     let mut cmd = Command::new("powershell.exe");
-    cmd.args(["-ExecutionPolicy", "Bypass", "-File"]).arg(&script);
-    if claude {
-        cmd.args(["-Project", path]);
-    }
+    cmd.args(["-ExecutionPolicy", "Bypass", "-File"]).arg(&script).args(["-Project", path]);
     cmd.current_dir(dir);
     background(&mut cmd)
 }
@@ -165,34 +156,6 @@ pub fn restart_loop(path: &str) {
         let _ = kill.status();
         std::thread::sleep(Duration::from_secs(3));
         let _ = start_loop(&path);
-    });
-}
-
-// Restarts Ollama (the model server) when it is broken, then restarts the loop of this game.
-// Stops only processes named ollama*, starts `ollama serve` hidden again.
-pub fn restart_ollama(path: &str) {
-    let path = path.to_string();
-    std::thread::spawn(move || {
-        let mut kill = Command::new("powershell.exe");
-        kill.args([
-            "-NoProfile",
-            "-NonInteractive",
-            "-Command",
-            "Get-Process | Where-Object { $_.Name -match '^ollama' } | Stop-Process -Force -ErrorAction SilentlyContinue",
-        ])
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-        #[cfg(windows)]
-        kill.creation_flags(CREATE_NO_WINDOW);
-        let _ = kill.status();
-        std::thread::sleep(Duration::from_secs(3));
-        crate::pathenv::refresh();
-        let mut serve = Command::new("ollama");
-        serve.arg("serve");
-        let _ = background(&mut serve);
-        std::thread::sleep(Duration::from_secs(10));
-        restart_loop(&path);
     });
 }
 

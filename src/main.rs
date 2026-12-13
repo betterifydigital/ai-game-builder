@@ -2,11 +2,9 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod agents;
-mod browse;
 mod companion;
 mod config;
 mod fixer;
-mod localai;
 mod logs;
 mod metrics;
 mod pathenv;

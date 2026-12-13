@@ -108,8 +108,7 @@ impl App {
                 ("Stopped", OFF)
             };
             theme::status_item(ui, "AI loop", text, col);
-            let claude_builder = procs::is_running(&lines, "claude_loop.ps1", &game.path) || (!loop_on && crate::roles::builder_is_claude());
-            let builder_text = if claude_builder { format!("Claude ({})", crate::roles::load().builder_model) } else { "Local AI".to_string() };
+            let builder_text = format!("Claude ({})", crate::roles::load().builder_model);
             theme::status_item(ui, "Builder", &builder_text, if loop_on { GREEN } else { OFF });
             theme::status_item(ui, "Planner", if planner_on { "On" } else { "Off" }, if planner_on { GREEN } else { OFF });
             theme::status_item(ui, "Reviewer", if review_on { "On" } else { "Off" }, if review_on { GREEN } else { OFF });
@@ -130,10 +129,6 @@ impl App {
                     && !idle
                     && logs::quiet_minutes(Path::new(&game.path)).map_or(false, |m| m >= logs::STUCK_MINUTES);
                 if stuck_now {
-                    if theme::secondary_button(ui, "Restart Ollama").clicked() {
-                        procs::restart_ollama(&game.path);
-                        self.msg = "Restarting Ollama (the model server) and then the loop. This takes about 30 seconds.".to_string();
-                    }
                     if theme::secondary_button(ui, "Restart loop").clicked() {
                         procs::restart_loop(&game.path);
                         self.msg = "Restarting the loop. A backup of unsaved changes goes to the LocalAI restart-backups folder. Nothing is deleted.".to_string();

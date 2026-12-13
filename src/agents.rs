@@ -12,12 +12,11 @@ pub struct AgentSettings {
     pub review_max_per_day: u32,
     pub qa_on: bool,
     pub qa_ai: String,      // "none" (plain tasks), "same", "local", "claude" or "codex"
-    pub local_model: String, // empty = the model the game's loop uses
 }
 
 impl Default for AgentSettings {
     fn default() -> Self {
-        AgentSettings { reviewer_provider: "same".to_string(), review_every: 8, review_max_per_day: 40, qa_on: true, qa_ai: "none".to_string(), local_model: String::new() }
+        AgentSettings { reviewer_provider: "same".to_string(), review_every: 8, review_max_per_day: 40, qa_on: true, qa_ai: "none".to_string() }
     }
 }
 

@@ -85,7 +85,7 @@ async function load(){const g=$('game');const gi=g.value||0;
  const stuck=cur.loop&&!cur.idle&&cur.quiet!=null&&cur.quiet>=30;
  const loopTxt=cur.loop?(cur.idle?'Waiting':(stuck?'May be stuck':'Working on a task')):'Stopped';
  $('status').innerHTML=`<span><i class="dot ${cur.loop?((cur.idle||stuck)?'warn':'ok'):''}"></i>AI loop <b>${loopTxt}</b></span><span><i class="dot ${cur.planner?'ok':''}"></i>Planner <b>${cur.planner?'On':'Off'}</b></span>`;
- $('stuck').classList.toggle('hide',!stuck);if(stuck)$('stuck').innerHTML='This task may be stuck: no log activity for '+cur.quiet+' min. Tap Restart loop below. Nothing is deleted.<br><button onclick="act(\'restart_ollama\')" style="margin-top:8px">Restart Ollama + loop</button>';
+ $('stuck').classList.toggle('hide',!stuck);if(stuck)$('stuck').innerHTML='This task may be stuck: no log activity for '+cur.quiet+' min. Tap Restart loop below. Nothing is deleted.';
  $('tiles').innerHTML=`<div class="tile"><span>Open</span><b>${S.open.length}</b></div><div class="tile"><span>Done</span><b style="color:var(--ok)">${S.done}</b></div><div class="tile"><span>Blocked</span><b style="color:${S.blocked.length?'var(--bad)':'var(--tx)'}">${S.blocked.length}</b></div>`;
  const mb=$('bmain');mb.dataset.a=cur.loop?(stuck?'restart':'stop'):'start';
  if(cur.loop&&stuck){mb.textContent='Restart loop';mb.className='stop';mb.disabled=OFF}
@@ -102,7 +102,7 @@ function draw(){if(!S)return;let h='';
   h+=`<h2>Recently done</h2><div class="card">`+(S.recent.length?S.recent.map(t=>`<div class="t done"><div class="cl">${esc(t)}</div></div>`).join(''):`<div class="t done">Nothing finished yet.</div>`)+`</div>`}
  if(T=='perf'){const p=S.perf||{};const m=S.live;h=`<h2 style="margin-top:6px">Computer use</h2>`;
   if(m){const b=(n,v,mx,u)=>`<div class="tile"><span>${n}</span><b style="font-size:20px">${v.toFixed(1)} / ${mx.toFixed(0)} ${u}</b><div class="bar"><i style="width:${Math.min(100,v/mx*100)}%"></i></div></div>`;
-   h+=`<div class="tiles four">`+b('Memory',m.ram_used/1024,m.ram_total/1024,'GB')+b('Ollama memory',m.ollama/1024,m.ram_total/1024,'GB');
+   h+=`<div class="tiles four">`+b('Memory',m.ram_used/1024,m.ram_total/1024,'GB')+;
    if(m.gpu>=0)h+=b('GPU',m.gpu,100,'%')+b('GPU memory',m.vram/1024,m.vram_total/1024,'GB');h+=`</div>`}
   else h+=`<div class="card"><div class="t done">Live memory and GPU show while the loop runs and the app is open.</div></div>`;
   if(p.days){h+=`<h2>Results</h2><div class="tiles four"><div class="tile"><span>Done today</span><b>${p.done_today}</b></div><div class="tile"><span>Done last 7 days</span><b>${p.done_7}</b></div><div class="tile"><span>Success rate</span><b style="color:var(--ok)">${p.success_pct==null?'-':Math.round(p.success_pct)+'%'}</b></div><div class="tile"><span>Average time</span><b>${p.avg_min==null?'-':p.avg_min.toFixed(1)+' min'}</b></div></div>`;

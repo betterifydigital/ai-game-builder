@@ -2,7 +2,7 @@
 use crate::config::{self, Config, Game};
 use crate::procs::{self, Lines};
 use crate::tasks::{self, TaskInfo};
-use crate::{agents, companion, browse, metrics, roles, stats, localai, logs, planner, scripts, setup, update};
+use crate::{agents, companion, metrics, roles, stats, logs, planner, scripts, setup, update};
 use eframe::egui::{self, Color32, RichText};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -17,7 +17,6 @@ const RED: Color32 = theme::RED_TEXT;
 enum Tab {
     Tasks,
     Log,
-    LocalAi,
     Planner,
     Agents,
     Quality,
@@ -49,8 +48,6 @@ pub struct App {
     agent_settings: agents::AgentSettings,
     roles: roles::Roles,
     agent_data: agents_page::AgentData,
-    ai_checks: Arc<Mutex<Option<Vec<localai::Check>>>>,
-    ai_checked_for: String,
     restart_after_stop: Vec<String>,
     confirm_remove: bool,
     perf: Arc<Mutex<Option<stats::Stats>>>,
@@ -61,16 +58,8 @@ pub struct App {
     phone_ip: Option<String>,
     phone_https: Option<String>,
     phone_https_checked: bool,
-    browse_open: bool,
-    browse_query: String,
-    browse_results: Arc<Mutex<Option<Vec<String>>>>,
-    browse_tags: Arc<Mutex<Option<(String, Vec<String>)>>>,
-    browse_busy: Arc<Mutex<bool>>,
     live: Arc<Mutex<Option<metrics::Sample>>>,
     perf_time: Instant,
-    ai_check_time: Instant,
-    ai_models: Arc<Mutex<Vec<String>>>,
-    ai_model_input: String,
     login_checked_for: String,
     planner_version: Arc<Mutex<Option<String>>>,
     planner_test: Arc<Mutex<(bool, String)>>,
@@ -89,8 +78,7 @@ impl App {
         let lines: Lines = Arc::new(Mutex::new(Vec::new()));
         procs::spawn_poller(lines.clone());
         procs::spawn_watchdog();
-        crate::tokens::spawn_tracker();
-        let live: Arc<Mutex<Option<metrics::Sample>>> = Arc::new(Mutex::new(None));
+                let live: Arc<Mutex<Option<metrics::Sample>>> = Arc::new(Mutex::new(None));
         metrics::spawn_sampler(live.clone(), lines.clone());
         let phone = companion::start(lines.clone(), live.clone());
         let phone_ip = companion::tailscale_ip();
@@ -137,9 +125,7 @@ impl App {
             agent_settings: agents::load(),
             roles: roles::load(),
             agent_data: agents_page::AgentData::default(),
-            ai_checks: Arc::new(Mutex::new(None)),
-            ai_checked_for: String::new(),
-            restart_after_stop: Vec::new(),
+                    restart_after_stop: Vec::new(),
             confirm_remove: false,
             perf: Arc::new(Mutex::new(None)),
             perf_for: String::new(),
@@ -149,17 +135,9 @@ impl App {
             phone_ip,
             phone_https: None,
             phone_https_checked: false,
-            browse_open: false,
-            browse_query: String::new(),
-            browse_results: Arc::new(Mutex::new(None)),
-            browse_tags: Arc::new(Mutex::new(None)),
-            browse_busy: Arc::new(Mutex::new(false)),
-            live,
+                                                    live,
             perf_time: Instant::now(),
-            ai_check_time: Instant::now(),
-            ai_models: Arc::new(Mutex::new(Vec::new())),
-            ai_model_input: String::new(),
-            login_checked_for: String::new(),
+                    login_checked_for: String::new(),
             planner_version: Arc::new(Mutex::new(None)),
             planner_test: Arc::new(Mutex::new((false, String::new()))),
             last_refresh: Instant::now(),
@@ -235,19 +213,6 @@ impl App {
             self.tab = Tab::Setup;
             return;
         }
-        let model = localai::model_for(&game.path);
-        let problems: Vec<String> = localai::run_checks(&model)
-            .into_iter()
-            .filter(|c| !c.ok && c.name != "Godot")
-            .map(|c| format!("{} ({})", c.name, c.detail))
-            .collect();
-        if !problems.is_empty() {
-            self.msg = format!("Cannot start yet, fix this first: {}. Opening the Task AI tab.", problems.join("; "));
-            self.settings = true;
-            self.tab = Tab::LocalAi;
-            self.ai_checked_for.clear();
-            return;
-        }
         let lines = self.snapshot();
         let mut notes = Vec::new();
         if procs::is_running(&lines, "loop.ps1", &game.path) {
@@ -319,8 +284,8 @@ impl App {
             ui.separator();
             if ui.selectable_label(self.settings, RichText::new("Settings").strong()).clicked() {
                 self.settings = !self.settings;
-                if self.settings && !matches!(self.tab, Tab::LocalAi | Tab::Planner | Tab::Agents | Tab::Phone | Tab::About) {
-                    self.tab = Tab::LocalAi;
+                if self.settings && !matches!(self.tab, Tab::Planner | Tab::Agents | Tab::Phone | Tab::About) {
+                    self.tab = Tab::Agents;
                 } else if !self.settings && !matches!(self.tab, Tab::Tasks | Tab::Stats | Tab::Quality | Tab::Log | Tab::Setup) {
                     self.tab = Tab::Tasks;
                 }
@@ -420,11 +385,10 @@ impl App {
         ui.label(RichText::new("These apply to the whole app, not one game.").color(theme::SECONDARY));
         self.msg_bar(ui);
         ui.add_space(8.0);
-        if !matches!(self.tab, Tab::LocalAi | Tab::Planner | Tab::Agents | Tab::Phone | Tab::About) {
-            self.tab = Tab::LocalAi;
+        if !matches!(self.tab, Tab::Planner | Tab::Agents | Tab::Phone | Tab::About) {
+            self.tab = Tab::Agents;
         }
         let items = [
-            (Tab::LocalAi, "Task AI", None),
             (Tab::Planner, "Planner AI", None),
             (Tab::Agents, "AI team", None),
             (Tab::Phone, "Phone", None),
@@ -437,12 +401,12 @@ impl App {
             Tab::Agents => self.tab_agent_settings(ui, game),
             Tab::Phone => self.tab_phone(ui),
             Tab::About => self.tab_about(ui),
-            _ => self.tab_local_ai(ui, game),
+            _ => self.tab_agent_settings(ui, game),
         });
     }
 
     fn tab_about(&mut self, ui: &mut egui::Ui) {
-        page_intro(ui, "About", "AI Game Builder keeps a local AI working on your game projects.");
+        page_intro(ui, "About", "AI Game Builder keeps a Claude team working on your game projects.");
         section(ui, "App", |ui| {
             egui::Grid::new("about_grid").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
                 ui.label("Version");
@@ -502,260 +466,6 @@ impl App {
             if let Ok(mut t) = shared.lock() {
                 *t = result;
             }
-        });
-    }
-
-    fn run_ai_checks(&mut self, game: &Game) {
-        self.ai_checked_for = game.path.clone();
-        if let Ok(mut c) = self.ai_checks.lock() {
-            *c = None;
-        }
-        let shared = self.ai_checks.clone();
-        let models = self.ai_models.clone();
-        let model = localai::model_for(&game.path);
-        self.ai_model_input = model.clone();
-        std::thread::spawn(move || {
-            if let Ok(mut m) = models.lock() {
-                *m = localai::installed_models();
-            }
-            let r = localai::run_checks(&model);
-            if let Ok(mut c) = shared.lock() {
-                *c = Some(r);
-            }
-        });
-    }
-
-    fn tab_local_ai(&mut self, ui: &mut egui::Ui, game: &Game) {
-        let model = localai::model_for(&game.path);
-        if self.ai_checked_for != game.path {
-            self.run_ai_checks(game);
-        }
-        // Re-check by itself every 8 seconds while something is missing (after an install window).
-        let any_missing = self.ai_checks.lock().ok().and_then(|g| g.clone()).map(|l| l.iter().any(|c| !c.ok)).unwrap_or(false);
-        if any_missing && self.ai_check_time.elapsed() > Duration::from_secs(8) {
-            self.ai_check_time = Instant::now();
-            let keep = self.ai_model_input.clone();
-            self.run_ai_checks(game);
-            self.ai_model_input = keep;
-        }
-        page_intro(ui, "Task AI", "Writes the code. Runs on your own computer, free and unlimited.");
-
-        section(ui, "Requirements", |ui| {
-            let checks = self.ai_checks.lock().ok().and_then(|g| g.clone());
-            match checks {
-                None => {
-                    ui.label(RichText::new("Checking...").color(ORANGE));
-                }
-                Some(list) => {
-                    let mut missing: Vec<localai::Fix> = list.iter().filter(|c| !c.ok).filter_map(|c| c.fix).collect();
-                    if list.iter().any(|c| c.name == "Model" && !c.ok) && !missing.contains(&localai::Fix::Model) {
-                        missing.push(localai::Fix::Model);
-                    }
-                    egui::Grid::new("req_grid").num_columns(4).spacing([12.0, 8.0]).show(ui, |ui| {
-                        for c in &list {
-                            dot(ui, c.ok);
-                            ui.label(RichText::new(c.name).strong());
-                            ui.label(RichText::new(&c.detail).weak());
-                            if !c.ok {
-                                if let Some(fix) = c.fix {
-                                    if ui.small_button("Install").clicked() {
-                                        self.msg = match localai::install(fix, &model) {
-                                            Ok(()) => "An install window opened. Follow it, the list updates by itself.".to_string(),
-                                            Err(e) => format!("Could not open the install window: {e}"),
-                                        };
-                                    }
-                                }
-                            }
-                            ui.end_row();
-                        }
-                    });
-                    ui.add_space(4.0);
-                    ui.horizontal(|ui| {
-                        if !missing.is_empty() && ui.button("Install everything missing").clicked() {
-                            self.msg = match localai::install_all(&missing, &model) {
-                                Ok(()) => "An install window opened. Let it finish, the list updates by itself.".to_string(),
-                                Err(e) => format!("Could not open the install window: {e}"),
-                            };
-                        }
-                        if ui.button("Re-check").clicked() {
-                            let keep = self.ai_model_input.clone();
-                            self.run_ai_checks(game);
-                            self.ai_model_input = keep;
-                        }
-                    });
-                }
-            }
-        });
-
-        let model_title = if game.name.is_empty() { "Model".to_string() } else { format!("Model for {}", game.name) };
-        section(ui, &model_title, |ui| {
-            if game.path.is_empty() {
-                ui.label("Add a game first, then pick its model here.");
-                return;
-            }
-            let installed = self.ai_models.lock().map(|m| m.clone()).unwrap_or_default();
-            ui.horizontal(|ui| {
-                ui.label("In use:");
-                ui.label(RichText::new(&model).strong().color(GREEN));
-            });
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label("Pick from list");
-                egui::ComboBox::from_id_salt("ai_model_pick")
-                    .selected_text(self.ai_model_input.clone())
-                    .width(260.0)
-                    .show_ui(ui, |ui| {
-                        for m in &installed {
-                            ui.selectable_value(&mut self.ai_model_input, m.clone(), format!("{m}  (downloaded)"));
-                        }
-                        for (m, note) in localai::SUGGESTED {
-                            if !installed.iter().any(|i| i == m) {
-                                ui.selectable_value(&mut self.ai_model_input, m.to_string(), format!("{m}  ({note})"));
-                            }
-                        }
-                    });
-            });
-            ui.horizontal(|ui| {
-                ui.label("Or type a name");
-                ui.add(egui::TextEdit::singleline(&mut self.ai_model_input).desired_width(260.0));
-            });
-            let chosen = self.ai_model_input.trim().to_string();
-            let have = installed.iter().any(|i| i == &chosen);
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                if !have && !chosen.is_empty() && ui.button("Download this model").clicked() {
-                    self.msg = match localai::install(localai::Fix::Model, &chosen) {
-                        Ok(()) => "A download window opened. When it finishes, press Re-check.".to_string(),
-                        Err(e) => format!("Could not open the window: {e}"),
-                    };
-                }
-                if chosen != model && have && ui.button("Use this model").clicked() {
-                    self.msg = match localai::set_model(&game.path, &chosen) {
-                        Ok(()) => {
-                            let lines = self.snapshot();
-                            if procs::is_running(&lines, "loop.ps1", &game.path) {
-                                let _ = procs::request_stop(&game.path);
-                                if !self.restart_after_stop.contains(&game.path) {
-                                    self.restart_after_stop.push(game.path.clone());
-                                }
-                                format!("Model set to {chosen}. The loop finishes its current task, then restarts by itself with the new model.")
-                            } else {
-                                format!("Model set to {chosen}. It is used the next time you press Start.")
-                            }
-                        }
-                        Err(e) => e,
-                    };
-                    self.run_ai_checks(game);
-                }
-                if self.cfg.games.len() > 1 && chosen != model && have && ui.button("Use for all games").clicked() {
-                    let mut n = 0;
-                    for g in self.cfg.games.clone() {
-                        if localai::set_model(&g.path, &chosen).is_ok() {
-                            n += 1;
-                            let lines = self.snapshot();
-                            if procs::is_running(&lines, "loop.ps1", &g.path) {
-                                let _ = procs::request_stop(&g.path);
-                                if !self.restart_after_stop.contains(&g.path) {
-                                    self.restart_after_stop.push(g.path.clone());
-                                }
-                            }
-                        }
-                    }
-                    self.msg = format!("Model set to {chosen} for {n} games. Running loops restart after their current task.");
-                    self.run_ai_checks(game);
-                }
-                if ui.button(if self.browse_open { "Close browser" } else { "Browse all models" }).clicked() {
-                    self.browse_open = !self.browse_open;
-                    if self.browse_open && self.browse_results.lock().map(|r| r.is_none()).unwrap_or(true) {
-                        self.browse_search();
-                    }
-                }
-            });
-            if !have && !chosen.is_empty() {
-                ui.label(RichText::new("This model is not downloaded yet. Press Download first.").color(ORANGE));
-            }
-            if self.browse_open {
-                ui.add_space(6.0);
-                self.browse_panel(ui);
-            }
-            ui.add_space(4.0);
-            ui.label(RichText::new("Bigger models write better code but are slower. A 6 GB graphics card runs 7B to 14B models fastest.").weak().small());
-        });
-    }
-
-    fn browse_search(&mut self) {
-        let results = self.browse_results.clone();
-        let busy = self.browse_busy.clone();
-        let q = self.browse_query.clone();
-        if let Ok(mut b) = busy.lock() {
-            *b = true;
-        }
-        std::thread::spawn(move || {
-            let r = browse::search(&q).unwrap_or_default();
-            if let Ok(mut g) = results.lock() {
-                *g = Some(r);
-            }
-            if let Ok(mut b) = busy.lock() {
-                *b = false;
-            }
-        });
-    }
-
-    fn browse_panel(&mut self, ui: &mut egui::Ui) {
-        ui.group(|ui| {
-            ui.horizontal(|ui| {
-                ui.label("Search");
-                let r = ui.add(egui::TextEdit::singleline(&mut self.browse_query).desired_width(200.0).hint_text("coder, qwen, llama..."));
-                let go = ui.button("Search").clicked() || (r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter)));
-                if go {
-                    self.browse_search();
-                }
-                if ui.small_button("Open ollama.com").clicked() {
-                    procs::open_url("https://ollama.com/search?c=tools");
-                }
-            });
-            let busy = self.browse_busy.lock().map(|b| *b).unwrap_or(false);
-            if busy {
-                ui.label(RichText::new("Searching ollama.com...").color(ORANGE));
-            }
-            let results = self.browse_results.lock().ok().and_then(|g| g.clone());
-            if let Some(list) = &results {
-                if list.is_empty() && !busy {
-                    ui.label(RichText::new("No answer from ollama.com. Check your internet, or type a model name below.").color(ORANGE));
-                }
-            }
-            if let Some((model, tags)) = self.browse_tags.lock().ok().and_then(|g| g.clone()) {
-                ui.label(RichText::new(format!("Sizes for {model} (click one to choose it):")).strong());
-                ui.horizontal_wrapped(|ui| {
-                    for t in tags.iter().take(24) {
-                        if ui.small_button(t).clicked() {
-                            self.ai_model_input = format!("{model}:{t}");
-                        }
-                    }
-                });
-                ui.add_space(4.0);
-            }
-            egui::ScrollArea::vertical().max_height(180.0).id_salt("browse_scroll").show(ui, |ui| {
-                for name in results.unwrap_or_default().iter().take(60) {
-                    ui.horizontal(|ui| {
-                        ui.label(name);
-                        if ui.small_button("Show sizes").clicked() {
-                            let slot = self.browse_tags.clone();
-                            let n = name.clone();
-                            if let Ok(mut g) = slot.lock() {
-                                *g = Some((n.clone(), Vec::new()));
-                            }
-                            std::thread::spawn(move || {
-                                let t = browse::tags(&n).unwrap_or_default();
-                                if let Ok(mut g) = slot.lock() {
-                                    *g = Some((n, t));
-                                }
-                            });
-                        }
-                    });
-                }
-            });
-            ui.label(RichText::new("After choosing a size, press Download this model, then Use this model.").weak());
         });
     }
 
@@ -988,7 +698,7 @@ impl App {
                     .cfg
                     .games
                     .iter()
-                    .find(|g| g.path != game.path && Path::new(&g.path).join("loop.ps1").exists())
+                    .find(|g| g.path != game.path && Path::new(&g.path).join("HANDOFF.md").exists())
                     .cloned();
                 if let Some(src) = source {
                     ui.add_space(4.0);
@@ -1003,7 +713,7 @@ impl App {
             }
         });
         section(ui, "Before the first Start of a new game", |ui| {
-            ui.label("1. Check that the tests in loop.ps1 suit this game (the quality gate).");
+            ui.label("1. Check that the game loads in Godot without errors (the quality gate).");
             ui.label("2. Edit HANDOFF.md so the rules match this game.");
             ui.label("3. Make a first git commit of a project that runs cleanly.");
         });
@@ -1097,7 +807,7 @@ impl eframe::App for App {
             }
             let Some(game) = self.cfg.games.get(self.sel).cloned() else {
                 ui.label(RichText::new("Welcome").size(26.0).color(theme::TEXT));
-                ui.label(RichText::new("A local AI keeps working on your game, day and night, for free.").color(theme::SECONDARY));
+                ui.label(RichText::new("A Claude team keeps working on your game, day and night.").color(theme::SECONDARY));
                 ui.add_space(12.0);
                 theme::card(ui, theme::CARD, theme::BORDER, |ui| {
                     theme::small_caps(ui, "Three steps");

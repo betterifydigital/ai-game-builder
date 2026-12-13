@@ -30,7 +30,7 @@ impl App {
 
     pub(super) fn tab_quality(&mut self, ui: &mut egui::Ui, game: &Game) {
         self.agents_reload(game);
-        page_intro(ui, "Quality", "Two helpers check the work of the local AI. They never change your game, they only add fix tasks to the top of the list.");
+        page_intro(ui, "Quality", "Two helpers check the work of the builder. They never change your game, they only add fix tasks to the top of the list.");
         let lines = self.snapshot();
 
         section(ui, "QA (robot tester)", |ui| {
@@ -119,11 +119,7 @@ impl App {
     pub(super) fn tab_agent_settings(&mut self, ui: &mut egui::Ui, _game: &Game) {
         page_intro(ui, "AI team", "Who builds, who supervises and who directs. Settings apply to all games. The helpers read them again every round, the builder on its next Start.");
         section(ui, "Team", |ui| {
-            ui.label("Who builds the tasks:");
-            ui.horizontal(|ui| {
-                ui.radio_value(&mut self.roles.builder, "claude".to_string(), "Claude (uses your Claude plan)");
-                ui.radio_value(&mut self.roles.builder, "local".to_string(), "Local AI (the game's loop.ps1, free)");
-            });
+            ui.label("Everything runs on your Claude plan. Pick the model for each job:");
             ui.add_space(6.0);
             egui::Grid::new("team_models").num_columns(3).spacing([12.0, 8.0]).show(ui, |ui| {
                 let rows: [(&str, &str, usize); 4] = [
@@ -150,7 +146,7 @@ impl App {
                 }
             });
             ui.label(RichText::new("Suggested: Haiku builds, Sonnet supervises, Opus directs. Opus uses your plan fastest, so it only plans. The Performance tab shows the tokens per model.").weak().small());
-            ui.label(RichText::new("Changing the builder takes effect after you press Stop and then Start.").weak().small());
+            ui.label(RichText::new("A new builder model takes effect after you press Stop and then Start.").weak().small());
             if ui.button("Save team").clicked() {
                 self.msg = match roles::save(&self.roles) {
                     Ok(()) => "Team saved.".to_string(),
@@ -162,12 +158,11 @@ impl App {
             ui.label("Which AI reads the work (it never edits your game):");
             ui.horizontal(|ui| {
                 ui.radio_value(&mut self.agent_settings.reviewer_provider, "same".to_string(), "Same as planner");
-                ui.radio_value(&mut self.agent_settings.reviewer_provider, "local".to_string(), "Local AI (Ollama)");
                 ui.radio_value(&mut self.agent_settings.reviewer_provider, "claude".to_string(), "Claude Code");
                 ui.radio_value(&mut self.agent_settings.reviewer_provider, "codex".to_string(), "Codex (ChatGPT)");
                 ui.radio_value(&mut self.agent_settings.reviewer_provider, "off".to_string(), "Off");
             });
-            ui.label(RichText::new("Claude Code and Codex use the login from Planner AI. The local AI is free and unlimited but reads less at a time.").weak().small());
+            ui.label(RichText::new("Claude Code and Codex use the login from Planner AI.").weak().small());
             ui.add_space(6.0);
             egui::Grid::new("agent_limits").num_columns(2).spacing([12.0, 8.0]).show(ui, |ui| {
                 ui.label("Review after this many new AI commits");
@@ -181,20 +176,15 @@ impl App {
         });
         section(ui, "QA", |ui| {
             ui.checkbox(&mut self.agent_settings.qa_on, "Test the game after new work");
-            ui.label(RichText::new("QA starts the game without a window, runs every tools/test_*.gd file and adds a fix task for each error. It needs Godot (see Task AI).").weak().small());
+            ui.label(RichText::new("QA starts the game without a window, runs every tools/test_*.gd file and adds a fix task for each error. It needs Godot on your PATH.").weak().small());
             ui.add_space(6.0);
             ui.label("AI that writes the fix tasks (without one, tasks use the plain error text):");
             ui.horizontal(|ui| {
                 ui.radio_value(&mut self.agent_settings.qa_ai, "none".to_string(), "None");
                 ui.radio_value(&mut self.agent_settings.qa_ai, "same".to_string(), "Same as planner");
-                ui.radio_value(&mut self.agent_settings.qa_ai, "local".to_string(), "Local AI (Ollama)");
                 ui.radio_value(&mut self.agent_settings.qa_ai, "claude".to_string(), "Claude Code");
                 ui.radio_value(&mut self.agent_settings.qa_ai, "codex".to_string(), "Codex (ChatGPT)");
             });
-        });
-        section(ui, "Local AI model", |ui| {
-            ui.add(egui::TextEdit::singleline(&mut self.agent_settings.local_model).hint_text("empty = same model as the game's AI loop").desired_width(300.0));
-            ui.label(RichText::new("Used when Reviewer or QA is set to Local AI. A different model than the loop's makes your graphics card swap models, which is slow.").weak().small());
         });
         if ui.button("Save").clicked() {
             self.msg = match agents::save(&self.agent_settings) {
