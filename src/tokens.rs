@@ -42,6 +42,13 @@ fn today() -> String {
     ((secs as i64 - 4 * 3600) / 86400).to_string()
 }
 
+// Today as yyyy-MM-dd in Curacao time, the way the PowerShell scripts write "day" in claude_usage.
+fn today_ymd() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    let (y, m, d) = crate::stats::civil_from_days((secs as i64 - 4 * 3600).div_euclid(86400));
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
 // "4.2k" -> 4200, "1,234" -> 1234, "1.5M" -> 1500000.
 pub fn parse_count(s: &str) -> Option<u64> {
     let t = s.trim().replace(',', "");
@@ -129,7 +136,7 @@ pub fn claude(game: &str) -> ClaudeTotals {
     let Ok(t) = std::fs::read_to_string(f) else { return ClaudeTotals::default() };
     let Ok(v) = serde_json::from_str::<serde_json::Value>(t.trim_start_matches('\u{feff}')) else { return ClaudeTotals::default() };
     let n = |k: &str| v.get(k).and_then(|x| x.as_u64()).unwrap_or(0);
-    let same_day = v.get("day").and_then(|x| x.as_str()).map(|d| d == today()).unwrap_or(false);
+    let same_day = v.get("day").and_then(|x| x.as_str()).map(|d| d == today_ymd()).unwrap_or(false);
     ClaudeTotals {
         today_in: if same_day { n("today_in") } else { 0 },
         today_out: if same_day { n("today_out") } else { 0 },
