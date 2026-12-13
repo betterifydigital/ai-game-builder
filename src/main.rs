@@ -16,6 +16,7 @@ mod scripts;
 mod setup;
 mod stats;
 mod theme;
+mod tokens;
 mod tasks;
 mod ui;
 mod update;

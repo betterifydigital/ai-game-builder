@@ -111,6 +111,27 @@ impl App {
         }
         ui.add_space(10.0);
 
+        // Tokens
+        theme::section_title(ui, "Tokens");
+        let lt = crate::tokens::local(&game.path);
+        let ct = crate::tokens::claude(&game.path);
+        let tcols = if avail < 680.0 { 2 } else { 4 };
+        let tw = tile_width(avail, tcols);
+        let tok: Vec<(&str, String, String, egui::Color32)> = vec![
+            ("Local model today", format!("{} in / {} out", crate::tokens::fmt(lt.today_in), crate::tokens::fmt(lt.today_out)), "Free, runs on this computer".to_string(), TEXT),
+            ("Local model total", format!("{} in / {} out", crate::tokens::fmt(lt.total_in), crate::tokens::fmt(lt.total_out)), "Counted from loop.log".to_string(), TEXT),
+            ("Claude today", format!("{} in / {} out", crate::tokens::fmt(ct.today_in), crate::tokens::fmt(ct.today_out)), "Fix with Claude (Haiku)".to_string(), TEXT),
+            ("Claude total", format!("{} in / {} out", crate::tokens::fmt(ct.total_in), crate::tokens::fmt(ct.total_out)), format!("{} runs, about ${:.2}", ct.runs, ct.total_cost), TEXT),
+        ];
+        for chunk in tok.chunks(tcols) {
+            ui.horizontal(|ui| {
+                for (t, v, c, col) in chunk {
+                    theme::tile(ui, t, v, c, *col, tw);
+                }
+            });
+        }
+        ui.add_space(10.0);
+
         let Some(s) = self.perf.lock().ok().and_then(|g| g.clone()) else {
             ui.label(RichText::new("Reading the git history...").color(ORANGE));
             return;

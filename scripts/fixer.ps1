@@ -62,11 +62,36 @@ function GodotErrors([string[]]$names) {
   return (($bad | Select-Object -First 12) -join "`n")
 }
 
+$usageF = "$Here\claude_usage_$key.json"
+function AddUsage([double]$in, [double]$out, [double]$cost) {
+  $u = ReadJson $usageF
+  $day = Today
+  $t = [ordered]@{ day = $day; today_in = 0; today_out = 0; total_in = 0; total_out = 0; total_cost = 0.0; runs = 0 }
+  if ($u) {
+    foreach ($p in @('total_in', 'total_out', 'total_cost', 'runs')) { if ($null -ne $u.$p) { $t[$p] = $u.$p } }
+    if ($u.day -eq $day) { $t.today_in = [double]$u.today_in; $t.today_out = [double]$u.today_out }
+  }
+  $t.today_in += $in; $t.today_out += $out; $t.total_in += $in; $t.total_out += $out; $t.total_cost += $cost; $t.runs += 1
+  WriteJson $usageF $t
+}
+
 function RunClaude([string]$prompt) {
   Push-Location $Project
-  $out = ($prompt | & claude -p --model haiku --allowedTools "Read,Glob,Grep,Edit,Write" --max-turns 40 2>&1 | Out-String)
+  $raw = ($prompt | & claude -p --model haiku --output-format json --allowedTools "Read,Glob,Grep,Edit,Write" --max-turns 40 2>&1 | Out-String)
   $code = $LASTEXITCODE
   Pop-Location
+  $out = $raw
+  try {
+    $i = $raw.IndexOf('{')
+    if ($i -ge 0) {
+      $j = $raw.Substring($i) | ConvertFrom-Json
+      if ($null -ne $j.result) { $out = [string]$j.result }
+      if ($j.usage) {
+        $in = [double]$j.usage.input_tokens + [double]$j.usage.cache_creation_input_tokens + [double]$j.usage.cache_read_input_tokens
+        AddUsage $in ([double]$j.usage.output_tokens) ([double]$j.total_cost_usd)
+      }
+    }
+  } catch { }
   return @{ out = $out; code = $code }
 }
 

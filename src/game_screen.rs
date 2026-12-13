@@ -262,7 +262,8 @@ impl App {
             });
             let fix_text = crate::fixer::status_text(&game.path);
             if !fix_text.is_empty() {
-                ui.label(RichText::new(format!("Claude: {fix_text}")).size(12.0).color(MUTED));
+                let ct = crate::tokens::claude(&game.path);
+                ui.label(RichText::new(format!("Claude: {fix_text}. Tokens today: {} in, {} out.", crate::tokens::fmt(ct.today_in), crate::tokens::fmt(ct.today_out))).size(12.0).color(MUTED));
             }
             theme::card(ui, RED_BG, Color32::from_rgb(0x5A, 0x2E, 0x32), |ui| {
                 let n = self.tasks.blocked.len();
