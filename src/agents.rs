@@ -17,7 +17,7 @@ pub struct AgentSettings {
 
 impl Default for AgentSettings {
     fn default() -> Self {
-        AgentSettings { reviewer_provider: "same".to_string(), review_every: 3, review_max_per_day: 40, qa_on: true, qa_ai: "none".to_string(), local_model: String::new() }
+        AgentSettings { reviewer_provider: "same".to_string(), review_every: 8, review_max_per_day: 40, qa_on: true, qa_ai: "none".to_string(), local_model: String::new() }
     }
 }
 

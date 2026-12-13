@@ -33,12 +33,7 @@ $keys = @($groups.Keys)
 $total = [Math]::Min($keys.Count, $MaxGroups)
 if ($total -eq 0) { Status 'done' 'No blocked tasks to fix (tests are skipped).' 0 0 0; exit 0 }
 
-# A clean working tree, so only the fix is committed. Leftovers are saved (stash) first.
-$dirty = @(git -C $Project status --porcelain 2>$null)
-if ($dirty.Count -gt 0) {
-  git -C $Project stash push -u -m "fixer-backup $(Get-Date -Format s)" 2>$null | Out-Null
-  Say "working tree was not clean, saved with git stash"
-}
+if (CleanTree "fixer-backup") { Say "working tree was not clean, saved with git stash" }
 
 $fixModel = SafeModel ((RoleSettings).builder_model) 'haiku'
 
@@ -71,19 +66,15 @@ End your reply with one line: RESULT: DONE
     Say "claude problem, code $($r.code): $snip"
     if ($r.out -match '(?i)limit|login|log in|authenticate|credit|quota|not found|not recognized') {
       Status 'error' "Claude could not run. Open a terminal and run claude once to sign in, or wait for the usage limit. $snip" $ok $bad $total
+      RestoreAll $allowed
       exit 1
     }
+    RestoreAll $allowed
     $bad++; continue
   }
   # Only the listed files may change.
-  $changed = @(git -C $Project status --porcelain 2>$null | ForEach-Object { $_.Substring(3).Trim('"').Replace('/', '\') })
+  foreach ($x in (RevertOutside $allowed)) { Say "reverted a change outside the task: $x" }
   $okSet = @($allowed | ForEach-Object { $_.Replace('/', '\') })
-  foreach ($c in $changed) {
-    if ($okSet -contains $c) { continue }
-    git -C $Project checkout -- $c 2>$null | Out-Null
-    if (Test-Path "$Project\$c") { git -C $Project clean -fdq -- $c 2>$null | Out-Null }
-    Say "reverted a change outside the task: $c"
-  }
   $names = @($allowed | ForEach-Object { Split-Path $_ -Leaf })
   $err = GodotErrors $names
   if ($err) {
@@ -92,11 +83,11 @@ End your reply with one line: RESULT: DONE
     $err = GodotErrors $names
   }
   if ($err) {
-    foreach ($f in $okSet) { git -C $Project checkout -- $f 2>$null | Out-Null; if (Test-Path "$Project\$f") { git -C $Project clean -fdq -- $f 2>$null | Out-Null } }
+    RestoreAll $allowed
     Say "gave up on $k, files restored"
     $bad++; continue
   }
-  foreach ($f in $okSet) { git -C $Project add -- $f 2>$null | Out-Null }
+  foreach ($f in $okSet) { git -C $Project add -- $f 2>$null | Out-Null; if (Test-Path "$Project\$f.uid") { git -C $Project add -- "$f.uid" 2>$null | Out-Null } }
   $title = $g[0].text; if ($title.Length -gt 70) { $title = $title.Substring(0, 70) }
   git -C $Project commit -m "Claude: $title" 2>$null | Out-Null
   # Mark these tasks done in TASKS.md.

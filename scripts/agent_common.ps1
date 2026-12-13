@@ -16,7 +16,7 @@ function CountToday([string]$f) { if (Test-Path $f) { $p = (Get-Content $f -Raw)
 function BumpToday([string]$f) { Set-Content $f ("{0} {1}" -f (Today), ((CountToday $f) + 1)) }
 
 function AgentSettings {
-  $s = [pscustomobject]@{ reviewer_provider = 'same'; review_every = 3; review_max_per_day = 40; qa_on = $true; qa_ai = 'none'; local_model = '' }
+  $s = [pscustomobject]@{ reviewer_provider = 'same'; review_every = 8; review_max_per_day = 40; qa_on = $true; qa_ai = 'none'; local_model = '' }
   $c = ReadJson "$script:Here\agents.json"
   if ($c) { foreach ($n in @($s.PSObject.Properties.Name)) { if ($null -ne $c.$n) { $s.$n = $c.$n } } }
   return $s

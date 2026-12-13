@@ -86,6 +86,7 @@ function RunClaude([string]$prompt, [string]$model, [string]$tools = "Read,Glob,
       if (-not $j) { $j = $parsed | Where-Object { $_.usage } | Select-Object -Last 1 }
       if ($j) {
         if ($null -ne $j.result) { $out = [string]$j.result }
+        if ($j.is_error -eq $true -and $code -eq 0) { $code = 1 }
         if ($j.usage) {
           $in = [double]$j.usage.input_tokens + [double]$j.usage.cache_creation_input_tokens + [double]$j.usage.cache_read_input_tokens
           AddUsage $model $in ([double]$j.usage.output_tokens) ([double]$j.total_cost_usd)
@@ -106,8 +107,8 @@ function RestoreFile([string]$f) {
 
 # Only the listed files may change. Everything else the AI touched is put back. Returns the names reverted.
 function RevertOutside([string[]]$allowed) {
-  $okSet = @($allowed | ForEach-Object { $_.Replace('/', '\') })
-  $changed = @(git -C $Project status --porcelain 2>$null | ForEach-Object { $_.Substring(3).Trim('"').Replace('/', '\') })
+  $okSet = @($allowed | ForEach-Object { $_.Replace('/', '\'); ($_ + '.uid').Replace('/', '\') }) + @('TASKS.md')
+  $changed = @(git -C $Project status --porcelain -uall 2>$null | ForEach-Object { $_.Substring(3).Trim('"').Replace('/', '\') })
   $rev = @()
   foreach ($c in $changed) {
     if ($okSet -contains $c) { continue }
@@ -118,8 +119,16 @@ function RevertOutside([string[]]$allowed) {
 }
 
 # A clean working tree, so only the task is committed. Leftovers are saved with git stash first.
+# TASKS.md is never stashed (the app and the helpers write it) and Godot's .uid files do not count as leftovers.
 function CleanTree([string]$why) {
-  $dirty = @(git -C $Project status --porcelain 2>$null)
-  if ($dirty.Count -gt 0) { git -C $Project stash push -u -m "$why $(Get-Date -Format s)" 2>$null | Out-Null; return $true }
-  return $false
+  $dirty = @(git -C $Project status --porcelain 2>$null | Where-Object { $_ -notmatch '\.uid"?$' -and $_ -notmatch 'TASKS\.md"?$' })
+  if ($dirty.Count -eq 0) { return $false }
+  git -C $Project stash push -u -m "$why $(Get-Date -Format s)" -- . ':(exclude)TASKS.md' ':(exclude)*.uid' 2>$null | Out-Null
+  return $true
+}
+
+# Puts every file of the task back, and anything else the AI touched.
+function RestoreAll([string[]]$allowed) {
+  foreach ($f in $allowed) { RestoreFile $f; RestoreFile "$f.uid" }
+  RevertOutside $allowed | Out-Null
 }

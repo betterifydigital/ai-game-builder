@@ -52,9 +52,13 @@ End your reply with one line: RESULT: DONE
 # One try. Returns '' when the work passed every check, else the reason (the files are then restored).
 function TryTask($t, [string[]]$allowed, [string[]]$reads, [string]$model, [string]$problem) {
   $r = RunClaude (TaskPrompt $t $allowed $reads $problem) $model
-  if ($r.code -ne 0 -and (LimitProblem $r.out)) { return "LIMIT: " + $r.out.Substring(0, [Math]::Min(200, $r.out.Length)) }
+  $limitWords = '(?i)usage limit|limit reached|rate limit|resets at|resets \d'
+  if (($r.code -ne 0 -and (LimitProblem $r.out)) -or ($r.out -notmatch 'RESULT:\s*DONE' -and $r.out -match $limitWords)) {
+    RestoreAll $allowed
+    return "LIMIT: " + $r.out.Substring(0, [Math]::Min(200, $r.out.Length))
+  }
   if ($r.out -notmatch 'RESULT:\s*DONE') {
-    foreach ($f in $allowed) { RestoreFile $f }
+    RestoreAll $allowed
     return "$model did not finish the task (code $($r.code))."
   }
   foreach ($x in (RevertOutside $allowed)) { Say "put back a change outside the task: $x" }
@@ -65,10 +69,11 @@ function TryTask($t, [string[]]$allowed, [string[]]$reads, [string]$model, [stri
       if ($f -like 'tools/test_*.gd' -and (Test-Path "$Project\$f")) { $err = GodotTest $f; if ($err) { break } }
     }
   }
-  if ($err) { foreach ($f in $allowed) { RestoreFile $f }; return $err }
+  if ($err) { RestoreAll $allowed; return $err }
   return ''
 }
 
+$streak = 0
 while ($true) {
   if (Test-Path "$Project\STOP") { Say "STOP found, the Claude builder stops"; break }
   if (-not (Get-Command claude -ErrorAction SilentlyContinue)) {
@@ -105,7 +110,10 @@ while ($true) {
   }
   if ($passed) {
     SetTaskLine $t.line ("- [x] " + $t.line.Substring(6)) | Out-Null
-    foreach ($f in $allowed) { git -C $Project add -- $f 2>$null | Out-Null }
+    foreach ($f in $allowed) {
+      git -C $Project add -- $f 2>$null | Out-Null
+      if (Test-Path "$Project\$f.uid") { git -C $Project add -- "$f.uid" 2>$null | Out-Null }
+    }
     git -C $Project add -- TASKS.md 2>$null | Out-Null
     git -C $Project commit -m "AI: $title" 2>$null | Out-Null
     Say "done: $title"
@@ -114,6 +122,13 @@ while ($true) {
     SetTaskLine $t.line ("- [!] " + $t.line.Substring(6) + " (failed: $why)") | Out-Null
     CommitTasks $Project "AI blocked: $title" | Out-Null
     Say "blocked: $title"
+  }
+  # Many tasks in a row that Claude could not do usually means Claude itself has a problem (limit, sign-in, network).
+  if ($passed) { $streak = 0 } else { $streak++ }
+  if ($streak -ge 4) {
+    Say "4 tasks in a row were blocked. Pausing 15 minutes, in case Claude has a problem. Check the log lines above."
+    $streak = 0
+    Start-Sleep 900
   }
   Start-Sleep 2
 }
