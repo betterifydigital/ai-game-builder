@@ -75,17 +75,24 @@ function RunClaude([string]$prompt, [string]$model, [string]$tools = "Read,Glob,
   $code = $LASTEXITCODE
   Pop-Location
   $out = $raw
+  # The json output is one object, or (newer versions) a list of messages with the answer in the "result" one.
   try {
-    $i = $raw.IndexOf('{')
+    $s = $raw.Trim()
+    $i = $s.IndexOfAny([char[]]@('[', '{'))
     if ($i -ge 0) {
-      $j = $raw.Substring($i) | ConvertFrom-Json
-      if ($null -ne $j.result) { $out = [string]$j.result }
-      if ($j.usage) {
-        $in = [double]$j.usage.input_tokens + [double]$j.usage.cache_creation_input_tokens + [double]$j.usage.cache_read_input_tokens
-        AddUsage $model $in ([double]$j.usage.output_tokens) ([double]$j.total_cost_usd)
+      $parsed = @($s.Substring($i) | ConvertFrom-Json)
+      if ($parsed.Count -eq 1 -and $parsed[0] -is [array]) { $parsed = @($parsed[0]) }
+      $j = $parsed | Where-Object { $_.type -eq 'result' } | Select-Object -Last 1
+      if (-not $j) { $j = $parsed | Where-Object { $_.usage } | Select-Object -Last 1 }
+      if ($j) {
+        if ($null -ne $j.result) { $out = [string]$j.result }
+        if ($j.usage) {
+          $in = [double]$j.usage.input_tokens + [double]$j.usage.cache_creation_input_tokens + [double]$j.usage.cache_read_input_tokens
+          AddUsage $model $in ([double]$j.usage.output_tokens) ([double]$j.total_cost_usd)
+        }
       }
     }
-  } catch { }
+  } catch { AgentLog "builder.log" ("could not read the usage from Claude's answer: " + $_.Exception.Message) }
   return @{ out = $out; code = $code }
 }
 
