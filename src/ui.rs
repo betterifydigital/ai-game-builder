@@ -341,7 +341,7 @@ impl App {
                         }
                     }
                 }
-                Some(v) => {
+                Some(_) => {
                     ui.label(RichText::new("Up to date".to_string()).color(GREEN));
                     if let Some(a) = ago {
                         ui.label(RichText::new(format!("Checked {a}. New versions can take 5 min to appear.")).weak());
@@ -755,30 +755,9 @@ fn section(ui: &mut egui::Ui, title: &str, add: impl FnOnce(&mut egui::Ui)) {
     theme::card(ui, theme::CARD, theme::BORDER, add);
     ui.add_space(12.0);
 }
-
-fn status_chip(ui: &mut egui::Ui, text: &str, on: bool, warn: bool) {
-    let col = if warn { ORANGE } else if on { GREEN } else { theme::OFF };
-    theme::dot(ui, col);
-    ui.label(RichText::new(text).color(if on || warn { col } else { theme::SECONDARY }));
-    ui.add_space(8.0);
-}
-
 fn dot(ui: &mut egui::Ui, ok: bool) {
     theme::dot(ui, if ok { GREEN } else { ORANGE });
 }
-
-fn gauge(ui: &mut egui::Ui, name: &str, value: f32, max: f32, unit: &str) {
-    ui.horizontal(|ui| {
-        ui.add_sized([90.0, 16.0], egui::Label::new(name));
-        let frac = if max > 0.0 { (value / max).clamp(0.0, 1.0) } else { 0.0 };
-        ui.add(egui::ProgressBar::new(frac).desired_width(220.0).text(format!("{value:.1} / {max:.0} {unit}")));
-    });
-}
-
-fn stat_card(ui: &mut egui::Ui, title: &str, value: String, color: Color32) {
-    theme::tile(ui, title, &value, "", color, 96.0);
-}
-
 fn short(t: &str) -> String {
     if t.chars().count() > 150 {
         let cut: String = t.chars().take(150).collect();

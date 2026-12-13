@@ -215,29 +215,9 @@ pub fn start_agents(lines: &[String], path: &str) -> Vec<String> {
     }
     notes
 }
-
-pub fn start_panel(path: &str) -> Result<(), String> {
-    let home = crate::config::home_dir();
-    if !home.join("panel.py").exists() {
-        return Err("panel.py not found next to the exe".to_string());
-    }
-    let mut cmd = Command::new("python");
-    cmd.arg("panel.py").arg(path).current_dir(&home);
-    background(&mut cmd)
-}
-
 pub fn open_folder(path: &str) {
     let _ = Command::new("explorer.exe").arg(path).spawn();
 }
-
-pub fn open_phone_page() {
-    let home = crate::config::home_dir();
-    if let Ok(key) = std::fs::read_to_string(home.join("panel.key")) {
-        let url = format!("http://localhost:8765/?k={}", key.trim());
-        let _ = Command::new("cmd").args(["/C", "start", "", &url]).spawn();
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::is_running;
