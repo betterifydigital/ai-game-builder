@@ -108,6 +108,9 @@ impl App {
                 ("Stopped", OFF)
             };
             theme::status_item(ui, "AI loop", text, col);
+            let claude_builder = procs::is_running(&lines, "claude_loop.ps1", &game.path) || (!loop_on && crate::roles::builder_is_claude());
+            let builder_text = if claude_builder { format!("Claude ({})", crate::roles::load().builder_model) } else { "Local AI".to_string() };
+            theme::status_item(ui, "Builder", &builder_text, if loop_on { GREEN } else { OFF });
             theme::status_item(ui, "Planner", if planner_on { "On" } else { "Off" }, if planner_on { GREEN } else { OFF });
             theme::status_item(ui, "Reviewer", if review_on { "On" } else { "Off" }, if review_on { GREEN } else { OFF });
             theme::status_item(ui, "QA", if qa_on { "On" } else { "Off" }, if qa_on { GREEN } else { OFF });

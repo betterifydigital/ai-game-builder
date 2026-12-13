@@ -12,6 +12,15 @@ $logF = "$Project\loop.log"
 function Say([string]$m) { Add-Content -Path $logF -Value ("{0} [claude] {1}" -f (Get-Date -Format 'HH:mm:ss'), $m); AgentLog "builder.log" $m }
 Say "Claude builder started for $Project"
 
+# Long waits write a line every 5 minutes, so the app does not think the builder is stuck.
+function WaitSay([int]$minutes, [string]$m) {
+  for ($i = 0; $i -lt $minutes; $i += 5) {
+    if (Test-Path "$Project\STOP") { return }
+    Start-Sleep 300
+    Say "$m ($([Math]::Min($minutes, $i + 5)) of $minutes min)"
+  }
+}
+
 function NextTask {
   foreach ($l in (ReadLines $tasksF)) {
     if ($l -match '^- \[ \] (.+?)\s+FILES:\s*(.+)$') {
@@ -106,7 +115,7 @@ while ($true) {
   }
   if ($limit) {
     Say "Claude cannot run now ($problem). Waiting 20 minutes, the task stays open."
-    Start-Sleep 1200; continue
+    WaitSay 20 "still waiting for Claude"; continue
   }
   if ($passed) {
     SetTaskLine $t.line ("- [x] " + $t.line.Substring(6)) | Out-Null
@@ -128,7 +137,7 @@ while ($true) {
   if ($streak -ge 4) {
     Say "4 tasks in a row were blocked. Pausing 15 minutes, in case Claude has a problem. Check the log lines above."
     $streak = 0
-    Start-Sleep 900
+    WaitSay 15 "paused after blocked tasks"
   }
   Start-Sleep 2
 }
