@@ -88,6 +88,7 @@ impl App {
         let lines: Lines = Arc::new(Mutex::new(Vec::new()));
         procs::spawn_poller(lines.clone());
         procs::spawn_watchdog();
+        crate::tokens::spawn_tracker();
         let live: Arc<Mutex<Option<metrics::Sample>>> = Arc::new(Mutex::new(None));
         metrics::spawn_sampler(live.clone(), lines.clone());
         let phone = companion::start(lines.clone(), live.clone());

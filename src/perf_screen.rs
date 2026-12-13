@@ -130,6 +130,25 @@ impl App {
                 }
             });
         }
+        let trows = crate::tokens::rows(&game.path, 12);
+        if !trows.is_empty() {
+            ui.add_space(6.0);
+            theme::card(ui, CARD, BORDER, |ui| {
+                ui.label(RichText::new("Tokens per task and model").strong().color(TEXT));
+                ui.label(RichText::new("Local numbers belong to the task the loop was on when they were written. Claude numbers belong to the file it fixed.").size(11.0).color(MUTED));
+                for r in &trows {
+                    ui.horizontal(|ui| {
+                        theme::pill(ui, &r.model, SECONDARY, theme::RAISED);
+                        ui.label(RichText::new(format!("{} in / {} out", crate::tokens::fmt(r.tin), crate::tokens::fmt(r.tout))).size(12.0).color(SECONDARY));
+                        if r.cost > 0.0 {
+                            ui.label(RichText::new(format!("${:.3}", r.cost)).size(12.0).color(MUTED));
+                        }
+                        let short: String = r.task.chars().take(90).collect();
+                        ui.add(egui::Label::new(RichText::new(short).size(12.0).color(TEXT)).truncate()).on_hover_text(&r.task);
+                    });
+                }
+            });
+        }
         ui.add_space(10.0);
 
         let Some(s) = self.perf.lock().ok().and_then(|g| g.clone()) else {

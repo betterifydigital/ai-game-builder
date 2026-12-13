@@ -110,6 +110,9 @@ pub fn local(game: &str) -> Totals {
             if st.seen {
                 st.today_in += a;
                 st.today_out += b;
+                if a + b > 0 {
+                    add_local_row(game, &current_task(game), &local_model(game), a, b);
+                }
             }
             st.offset += end as u64;
             st.seen = true;
@@ -145,6 +148,98 @@ pub fn fmt(n: u64) -> String {
     } else {
         n.to_string()
     }
+}
+
+
+#[derive(Serialize, Deserialize, Clone, Default)]
+#[serde(default)]
+pub struct Row {
+    pub task: String,
+    pub model: String,
+    pub tin: u64,
+    pub tout: u64,
+    pub cost: f64,
+    pub ts: u64,
+}
+
+fn now_secs() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0)
+}
+
+fn read_rows(f: &Path) -> Vec<Row> {
+    let Ok(t) = std::fs::read_to_string(f) else { return Vec::new() };
+    let t = t.trim_start_matches('\u{feff}');
+    // PowerShell writes a single item as an object, several as an array.
+    match serde_json::from_str::<serde_json::Value>(t) {
+        Ok(serde_json::Value::Array(a)) => a.into_iter().filter_map(|v| serde_json::from_value(v).ok()).collect(),
+        Ok(v @ serde_json::Value::Object(_)) => serde_json::from_value(v).ok().into_iter().collect(),
+        _ => Vec::new(),
+    }
+}
+
+// The task the loop is working on: the first open task in TASKS.md, without its FILES list.
+pub fn current_task(game: &str) -> String {
+    let text = std::fs::read_to_string(Path::new(game).join("TASKS.md")).unwrap_or_default();
+    for l in text.lines() {
+        if let Some(rest) = l.strip_prefix("- [ ] ") {
+            let t = rest.split(" FILES:").next().unwrap_or(rest).trim();
+            return t.chars().take(160).collect();
+        }
+    }
+    "(no open task)".to_string()
+}
+
+// The model the loop uses, from ollama_chat/<name> in loop.ps1.
+pub fn local_model(game: &str) -> String {
+    let text = std::fs::read_to_string(Path::new(game).join("loop.ps1")).unwrap_or_default();
+    if let Some(i) = text.find("ollama_chat/") {
+        let rest = &text[i + 12..];
+        let name: String = rest.chars().take_while(|c| !c.is_whitespace() && *c != '"' && *c != '\'').collect();
+        if !name.is_empty() {
+            return name;
+        }
+    }
+    "local model".to_string()
+}
+
+fn local_rows_path(game: &str) -> std::path::PathBuf {
+    home_dir().join(format!("tokens_tasks_{}.json", crate::agents::key(game)))
+}
+
+fn add_local_row(game: &str, task: &str, model: &str, tin: u64, tout: u64) {
+    let f = local_rows_path(game);
+    let mut rows = read_rows(&f);
+    if let Some(r) = rows.iter_mut().find(|r| r.task == task && r.model == model) {
+        r.tin += tin;
+        r.tout += tout;
+        r.ts = now_secs();
+    } else {
+        rows.push(Row { task: task.to_string(), model: model.to_string(), tin, tout, cost: 0.0, ts: now_secs() });
+    }
+    rows.sort_by_key(|r| std::cmp::Reverse(r.ts));
+    rows.truncate(300);
+    if let Ok(t) = serde_json::to_string(&rows) {
+        let _ = std::fs::write(f, t);
+    }
+}
+
+// Rows of both models (local and Claude), newest first.
+pub fn rows(game: &str, limit: usize) -> Vec<Row> {
+    let mut all = read_rows(&local_rows_path(game));
+    all.extend(read_rows(&home_dir().join(format!("claude_tasks_{}.json", crate::agents::key(game)))));
+    all.sort_by_key(|r| std::cmp::Reverse(r.ts));
+    all.truncate(limit);
+    all
+}
+
+// Keeps the per task counts current even when the Performance tab is closed.
+pub fn spawn_tracker() {
+    std::thread::spawn(|| loop {
+        for g in crate::config::load().games {
+            let _ = local(&g.path);
+        }
+        std::thread::sleep(std::time::Duration::from_secs(15));
+    });
 }
 
 #[cfg(test)]

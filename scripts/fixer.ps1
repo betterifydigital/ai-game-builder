@@ -73,7 +73,18 @@ function AddUsage([double]$in, [double]$out, [double]$cost) {
   }
   $t.today_in += $in; $t.today_out += $out; $t.total_in += $in; $t.total_out += $out; $t.total_cost += $cost; $t.runs += 1
   WriteJson $usageF $t
+  # One row per task and model, so the Performance tab can show tokens per task.
+  $rowsF = "$Here\claude_tasks_$key.json"
+  $rows = @(); $old = ReadJson $rowsF; if ($old) { $rows = @($old) }
+  $hit = $rows | Where-Object { $_.task -eq $script:CurTask -and $_.model -eq 'claude-haiku' } | Select-Object -First 1
+  $ts = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+  if ($hit) { $hit.tin += $in; $hit.tout += $out; $hit.cost += $cost; $hit.ts = $ts }
+  else { $rows += [pscustomobject]@{ task = $script:CurTask; model = 'claude-haiku'; tin = $in; tout = $out; cost = $cost; ts = $ts } }
+  $rows = @($rows | Sort-Object ts -Descending | Select-Object -First 300)
+  WriteJson $rowsF $rows
 }
+$script:CurTask = ''
+
 
 function RunClaude([string]$prompt) {
   Push-Location $Project
@@ -103,6 +114,7 @@ foreach ($k in ($keys | Select-Object -First $total)) {
   $reads = @($g | ForEach-Object { $_.files } | Where-Object { $_ -like 'read:*' } | ForEach-Object { $_.Substring(5) } | Select-Object -Unique)
   Status 'working' ("Fixing $k ($n of $total)") $ok $bad $total
   Say "start $k with $($g.Count) tasks"
+  $script:CurTask = $(if ($g.Count -gt 1) { "$k ($($g.Count) tasks): " } else { "" }) + $g[0].text
   $taskText = ($g | ForEach-Object { "- " + $_.text + $(if ($_.why) { "  [it failed before: " + $_.why + "]" } else { "" }) }) -join "`n"
   $prompt = @"
 You repair a Godot 4 game project in the current folder. A small local AI failed these tasks, several of them about the same file. Read HANDOFF.md if it exists, read the files first, then make the files correct so that all of the tasks below are done. Remove anything that is wrong or broken. Do not do work that is already done.
